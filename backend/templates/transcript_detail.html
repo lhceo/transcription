@@ -2447,6 +2447,7 @@ function segmentsApp(transcriptId, historyNames) {
         // カラオケ div を表示 (textarea は隠れる)。クリックで該当セグメントだけ
         // textarea に変換される。null = 「どれも編集中ではない」
         focusedEditingSegmentId: null,
+        focusedReviewSegmentId: null,
 
         // 進捗バー: 編集済みセグメント数
         editedCount: 0,
@@ -2824,7 +2825,7 @@ function segmentsApp(transcriptId, historyNames) {
                 await fetch(`/api/transcripts/${this.transcriptId}/presence`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ segment_id: this.focusedEditingSegmentId }),
+                    body: JSON.stringify({ segment_id: this.reviewMode ? this.focusedReviewSegmentId : this.focusedEditingSegmentId }),
                 });
 
                 const res = await fetch(`/api/transcripts/${this.transcriptId}/presence`);
@@ -4804,7 +4805,12 @@ function segmentsApp(transcriptId, historyNames) {
                 const first = flagCount > 0
                     ? document.getElementById(`segment-${this._flaggedSegIds[0]}`)
                     : document.querySelector('.segment-card.review-pending-diff, .segment-card.review-pending-unknown');
-                if (first) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                if (first) {
+                    first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    const firstId = parseInt(first.dataset.segmentId, 10);
+                    this.focusedReviewSegmentId = firstId;
+                    this.updatePresence(firstId);
+                }
             });
             // 整文レビュー状態を localStorage に保存（ページを閉じても復元できるよう）
             this._saveReviewProgress();
@@ -4961,6 +4967,7 @@ function segmentsApp(transcriptId, historyNames) {
         async _acceptAndSaveReviewSegment(segId) {
             const d = this.reviewData[segId];
             if (!d) return;
+            this.focusedReviewSegmentId = segId;
             d.done = 'accepted';
             this.reviewData = { ...this.reviewData }; // x-if 再評価を強制
             this._buildUnknownSegments(); // 採用後に要確認リストを更新
@@ -5009,6 +5016,7 @@ function segmentsApp(transcriptId, historyNames) {
         async skipAndSaveOriginal(segId) {
             const d = this.reviewData[segId];
             if (!d) return;
+            this.focusedReviewSegmentId = segId;
             d.done = 'skipped';
             this.reviewData = { ...this.reviewData }; // x-if 再評価を強制
             if (d.original) {
@@ -5125,6 +5133,7 @@ function segmentsApp(transcriptId, historyNames) {
         },
 
         cancelReview() {
+            this.focusedReviewSegmentId = null;
             this.reviewMode = false;
             this.diffReviewMode = false;
             this.reviewData = {};
@@ -5304,6 +5313,8 @@ function segmentsApp(transcriptId, historyNames) {
             const segId = ids[this._pendingNavIdx];
             const card = document.getElementById(`segment-${segId}`);
             if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            this.focusedReviewSegmentId = segId;
+            this.updatePresence(segId);
         },
 
         flagTypeLabel(type) {
@@ -5431,6 +5442,7 @@ function segmentsApp(transcriptId, historyNames) {
 
             if (Object.keys(accepted_texts).length === 0 && skip_ids.length === 0) {
                 window.showToast('採用された変更はありません。レビューを終了します。', 'info');
+                this.focusedReviewSegmentId = null;
                 this.reviewMode = false;
                 this.reviewData = {};
                 this._flaggedSegIds = [];
@@ -5447,6 +5459,7 @@ function segmentsApp(transcriptId, historyNames) {
                 });
                 if (!res.ok) throw new Error(res.status);
                 this._clearReviewProgress();
+                this.focusedReviewSegmentId = null;
                 this.reviewMode = false;  // beforeunload で再保存されないように
                 window.showToast('保存しました。ページを更新します。');
                 setTimeout(() => location.reload(), 800);
@@ -5496,7 +5509,12 @@ function segmentsApp(transcriptId, historyNames) {
             window.showToast(`整文済み ${count}件を表示しています。元に戻したい箇所は「整文前に戻す」を選択してください。`);
             this.$nextTick(() => {
                 const first = document.querySelector('.segment-card.review-pending-diff');
-                if (first) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                if (first) {
+                    first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    const firstId = parseInt(first.dataset.segmentId, 10);
+                    this.focusedReviewSegmentId = firstId;
+                    this.updatePresence(firstId);
+                }
             });
         },
 
@@ -5508,6 +5526,7 @@ function segmentsApp(transcriptId, historyNames) {
                 .map(([id]) => parseInt(id));
             if (revertIds.length === 0) {
                 window.showToast('変更はありませんでした。');
+                this.focusedReviewSegmentId = null;
                 this.diffReviewMode = false;
                 this.reviewMode = false;
                 this.reviewData = {};
@@ -5522,6 +5541,7 @@ function segmentsApp(transcriptId, historyNames) {
                 });
                 if (!res.ok) throw new Error(res.status);
                 this._clearReviewProgress();
+                this.focusedReviewSegmentId = null;
                 this.reviewMode = false;  // beforeunload で再保存されないように
                 window.showToast('保存しました。ページを更新します。');
                 setTimeout(() => location.reload(), 800);
