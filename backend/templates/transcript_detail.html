@@ -1902,7 +1902,7 @@
         <span class="back-btn-label">ダッシュボードへ</span>
     </a>
     {# ── キーボードショートカット（左下固定、ホームとプロジェクトの間） ── #}
-    <div class="shortcut-help shortcut-help--fixed-nav" x-data="{ open: false }" @click.outside="open = false"
+    <div class="shortcut-help shortcut-help--fixed-nav" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false"
          x-init="
             if (!localStorage.getItem('noto-shortcut-seen')) {
                 $el.querySelector('.shortcut-fixed-btn').classList.add('is-new');
