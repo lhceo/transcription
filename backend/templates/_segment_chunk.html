@@ -82,7 +82,7 @@
                   @click.stop="openRevertConfirm({{ seg.id }}, 'polished', $el.dataset.before)"
                   title="クリックで整文前のテキストを確認">整文済み ↩</span>
             {% endif %}
-            {% if '（？）' in seg.text_content %}
+            {% if seg.text_content and '（？）' in seg.text_content %}
             <span class="seg-badge seg-badge-unresolved seg-badge-unresolved-clickable"
                   x-show="!reviewMode && !resolvedUnknowns[{{ seg.id }}]"
                   @click.stop="resolveUnknown({{ seg.id }}, $el.closest('.segment-card'))"
@@ -206,7 +206,7 @@
         ><span class="segment-text-progress"></span><span class="segment-text-remaining">{{ seg.text_content }}</span></div>
 
         {# 穴埋めUI（（？）含むセグメント・通常モード） #}
-        {% if '（？）' in seg.text_content %}
+        {% if seg.text_content and '（？）' in seg.text_content %}
         <template x-if="segFills[{{ seg.id }}] && !shouldShowTextarea({{ seg.id }}) && !reviewMode">
             <div class="fill-in-standalone-area">
                 <div style="font-size:11px;color:#b45309;margin-bottom:8px;display:flex;align-items:center;gap:4px">
