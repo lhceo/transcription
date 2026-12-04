@@ -3056,6 +3056,8 @@ function segmentsApp(transcriptId, historyNames) {
                     startSeconds: bm.start_seconds,
                     memo: bm.memo,
                     timeLabel: this._formatSeconds(bm.start_seconds),
+                    authorName: bm.author_name || '',
+                    authorPicture: bm.author_picture || '',
                 });
             }
             // 操作中（in-flight）のセグメントは現在のローカル状態を維持
