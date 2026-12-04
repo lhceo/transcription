@@ -8,6 +8,25 @@
 
 ---
 
+## [v1.25.0] - 2026-12-04
+
+### 修正・改善（コードレビュー対応）
+- **M-1**: `get_transcript_row` に `deleted_at` チェックを追加
+- **M-2**: `_require_transcript_access` ヘルパーを新設し、`deleted_at` チェックと管理者バイパスを全ルートで統一
+- **M-3**: 管理者バイパスを全ルートに適用（status / noun-clusters / rename / セグメント操作）
+- **M-4**: `_can_access` から DB コミットの副作用を除去し `_ensure_accepted` に分離（GET ポーリングで不要なコミットが走らなくなる）
+- **M-5**: `merge_segment_with_prev` のテキスト結合ロジックの dead code を修正（句読点で終わらない場合にスペースを挿入）
+- **M-6**: `datetime.utcnow()` を `datetime.now(timezone.utc)` に統一（2か所）
+- **M-7**: `NounClusterApplyBody` に `max_length=200`・`ge=0` バリデーション追加
+- **M-8**: `error_message` をオーナー以外に返さないよう制限
+- **mn-2**: `ADMIN_EMAIL` のデフォルト値をハードコードから空文字に変更
+- **mn-3**: Presence API のユーザー N+1 クエリをバッチ取得に改善
+- **mn-4**: Presence レスポンスから `author_user_id`（内部 DB ID）を除去
+- **mn-5**: `new_invitations` に `selectinload` を追加してループ内 lazy load を解消
+- **mn-7**: ブックマークボタンの `title`/`aria-label` を Alpine.js で動的に制御
+
+---
+
 ## [v1.10.0] - 2026-10-26
 
 ### 追加

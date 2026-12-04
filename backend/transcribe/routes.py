@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import or_, select
@@ -110,9 +110,7 @@ def _is_owner(transcript: Transcript, user_id: int) -> bool:
 
 
 def _can_access(transcript: Transcript, user_id: int, db: Session) -> bool:
-    """オーナーまたは共有されたユーザーならアクセス可。
-    非オーナーが初アクセス時に status を 'accepted' に更新する。
-    """
+    """オーナーまたは共有されたユーザーならアクセス可。副作用なし。"""
     if _is_owner(transcript, user_id):
         return True
     share = db.scalar(
@@ -121,13 +119,47 @@ def _can_access(transcript: Transcript, user_id: int, db: Session) -> bool:
             TranscriptShare.shared_with_user_id == user_id,
         )
     )
-    if share is None:
-        return False
-    # 初めてアクセスした時に invited → accepted に更新
-    if share.status == "invited":
+    return share is not None
+
+
+def _ensure_accepted(transcript_id: int, user_id: int, db: Session) -> None:
+    """共有ユーザーの初回訪問時に invited → accepted に昇格させる。
+    transcript_detail ルートのみから呼ぶ（GET の副作用を集約）。
+    """
+    share = db.scalar(
+        select(TranscriptShare).where(
+            TranscriptShare.transcript_id == transcript_id,
+            TranscriptShare.shared_with_user_id == user_id,
+        )
+    )
+    if share and share.status == "invited":
         share.status = "accepted"
         db.commit()
-    return True
+
+
+def _require_transcript_access(
+    transcript: "Transcript | None",
+    user: dict,
+    db: Session,
+    *,
+    require_not_deleted: bool = True,
+) -> tuple[bool, bool]:
+    """アクセス権を検証し (is_owner, is_admin) を返す。
+
+    失敗時は HTTPException(404) を raise する。
+    is_admin=True のユーザーは所有者チェックをバイパスする。
+    """
+    from backend.config import load_settings
+    settings = load_settings()
+    is_admin = user["email"].lower() == settings.admin_email
+    if transcript is None:
+        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
+    if require_not_deleted and transcript.deleted_at is not None:
+        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
+    if not is_admin and not _can_access(transcript, user["id"], db):
+        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
+    is_owner = _is_owner(transcript, user["id"]) or is_admin
+    return is_owner, is_admin
 
 
 def _get_share(transcript_id: int, user_id: int, db: Session) -> "TranscriptShare | None":
@@ -331,6 +363,9 @@ async def new_invitations(
             TranscriptShare.created_at > since_dt,
         )
         .order_by(TranscriptShare.created_at.desc())
+        .options(
+            selectinload(TranscriptShare.transcript).selectinload(Transcript.user)
+        )
     ).all()
 
     result = []
@@ -1098,7 +1133,7 @@ async def update_transcript_project(
     # completed_at を現在時刻にリセットして60日カウンターを再起動する。
     # これがないと60日以上前のデータが翌日の retention スキャンで削除される。
     if body.project_id is None and transcript.project_id is not None:
-        transcript.completed_at = datetime.utcnow()
+        transcript.completed_at = datetime.now(timezone.utc)
 
     transcript.project_id = body.project_id
 
@@ -1149,7 +1184,7 @@ async def get_transcript_row(
     自分自身の li を入れ替える。
     """
     transcript = db.get(Transcript, transcript_id)
-    if transcript is None or transcript.user_id != user["id"]:
+    if transcript is None or transcript.deleted_at is not None or transcript.user_id != user["id"]:
         # 「存在しない」と「権限がない」を区別しない（SECURITY.md 方針）
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
 
@@ -1178,6 +1213,8 @@ async def transcript_detail(
     ):
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
     is_owner = _is_owner(transcript, user["id"]) or is_admin
+    if not is_owner:
+        _ensure_accepted(transcript_id, user["id"], db)
 
     segments = list(
         db.scalars(
@@ -1611,8 +1648,7 @@ async def get_transcript_status(
 ) -> JSONResponse:
     """軽量なステータス確認用 JSON エンドポイント。"""
     transcript = db.get(Transcript, transcript_id)
-    if transcript is None or not _can_access(transcript, user["id"], db) or transcript.deleted_at is not None:
-        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
+    is_owner, _ = _require_transcript_access(transcript, user, db)
 
     return JSONResponse(
         {
@@ -1620,7 +1656,7 @@ async def get_transcript_status(
             "status": transcript.status,
             "audio_duration_seconds": transcript.audio_duration_seconds,
             "cost_yen": transcript.cost_yen,
-            "error_message": transcript.error_message,
+            "error_message": transcript.error_message if is_owner else None,
             "completed_at": (
                 transcript.completed_at.isoformat() if transcript.completed_at else None
             ),
@@ -1672,11 +1708,10 @@ async def update_segment(
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
 
     transcript = db.get(Transcript, segment.transcript_id)
-    if transcript is None or not _can_access(transcript, user["id"], db):
-        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
+    is_owner, _ = _require_transcript_access(transcript, user, db)
 
     # 非オーナーのセグメント編集権限チェック
-    if not _is_owner(transcript, user["id"]):
+    if not is_owner:
         share = _get_share(transcript.id, user["id"], db)
         if share is None or not share.can_edit_segments:
             raise HTTPException(status_code=403, detail={"code": "FORBIDDEN", "message": "セグメントの編集権限がありません"})
@@ -1752,10 +1787,9 @@ async def delete_segment(
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
 
     transcript = db.get(Transcript, segment.transcript_id)
-    if transcript is None or not _can_access(transcript, user["id"], db):
-        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
+    is_owner, _ = _require_transcript_access(transcript, user, db)
 
-    if not _is_owner(transcript, user["id"]):
+    if not is_owner:
         share = _get_share(transcript.id, user["id"], db)
         if share is None or not share.can_edit_segments:
             raise HTTPException(status_code=403, detail={"code": "FORBIDDEN"})
@@ -1776,8 +1810,7 @@ async def get_segments_count(
 ) -> JSONResponse:
     """保存済みセグメント件数を返す。フロントエンドの自動保存検証用。"""
     transcript = db.get(Transcript, transcript_id)
-    if transcript is None or not _can_access(transcript, user["id"], db) or transcript.deleted_at is not None:
-        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
+    _require_transcript_access(transcript, user, db)
 
     from sqlalchemy import func
     from backend.db.models import Segment
@@ -1795,8 +1828,7 @@ async def get_segment_texts(
 ) -> JSONResponse:
     """共同編集の同期用: 全セグメントの id・テキスト・更新日時を返す。"""
     transcript = db.get(Transcript, transcript_id)
-    if transcript is None or not _can_access(transcript, user["id"], db) or transcript.deleted_at is not None:
-        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
+    _require_transcript_access(transcript, user, db)
 
     from backend.db.models import User as _User
     rows = db.execute(
@@ -1842,8 +1874,7 @@ async def toggle_bookmark(
     if segment is None:
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
     transcript = db.get(Transcript, segment.transcript_id)
-    if transcript is None or not _can_access(transcript, user["id"], db):
-        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
+    _require_transcript_access(transcript, user, db)
 
     segment.is_bookmarked = not bool(segment.is_bookmarked)
     if "memo" in payload:
@@ -1875,8 +1906,7 @@ async def update_bookmark_memo(
     if segment is None or not segment.is_bookmarked:
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
     transcript = db.get(Transcript, segment.transcript_id)
-    if transcript is None or not _can_access(transcript, user["id"], db):
-        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
+    _require_transcript_access(transcript, user, db)
 
     segment.bookmark_memo = payload.get("memo") or None
     db.commit()
@@ -1912,10 +1942,9 @@ async def split_segment(
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
 
     transcript = db.get(Transcript, segment.transcript_id)
-    if transcript is None or not _can_access(transcript, user["id"], db):
-        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
+    is_owner, _ = _require_transcript_access(transcript, user, db)
 
-    if not _is_owner(transcript, user["id"]):
+    if not is_owner:
         share = _get_share(transcript.id, user["id"], db)
         if share is None or not share.can_edit_segments:
             raise HTTPException(status_code=403, detail={"code": "FORBIDDEN"})
@@ -2069,10 +2098,9 @@ async def merge_segment_with_prev(
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
 
     transcript = db.get(Transcript, segment.transcript_id)
-    if transcript is None or not _can_access(transcript, user["id"], db):
-        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
+    is_owner, _ = _require_transcript_access(transcript, user, db)
 
-    if not _is_owner(transcript, user["id"]):
+    if not is_owner:
         share = _get_share(transcript.id, user["id"], db)
         if share is None or not share.can_edit_segments:
             raise HTTPException(status_code=403, detail={"code": "FORBIDDEN", "message": "セグメントの編集権限がありません"})
@@ -2096,8 +2124,8 @@ async def merge_segment_with_prev(
 
     current_text = str(payload.get("current_text", "") or "").strip()
     prev_text = (prev.text_content or "").rstrip()
-    merged_text = (prev_text + current_text) if not prev_text.endswith(("。", "、", "！", "？", ".", "!")) else (prev_text + current_text)
-    merged_text = merged_text.strip()
+    sep = '' if prev_text.endswith(("。", "、", "！", "？", ".", "!")) else ' '
+    merged_text = (prev_text + sep + current_text).strip()
 
     prev.text_content = merged_text
     prev.end_seconds = segment.end_seconds
@@ -2141,10 +2169,9 @@ async def revert_segment_to_original(
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
 
     transcript = db.get(Transcript, segment.transcript_id)
-    if transcript is None or not _can_access(transcript, user["id"], db):
-        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
+    is_owner, _ = _require_transcript_access(transcript, user, db)
 
-    if not _is_owner(transcript, user["id"]):
+    if not is_owner:
         share = _get_share(transcript.id, user["id"], db)
         if share is None or not share.can_edit_segments:
             raise HTTPException(status_code=403, detail={"code": "FORBIDDEN", "message": "セグメントの編集権限がありません"})
@@ -2189,14 +2216,13 @@ async def update_segment_comment(
     if segment is None:
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
     transcript = db.get(Transcript, segment.transcript_id)
-    if transcript is None or not _can_access(transcript, user["id"], db):
-        raise HTTPException(status_code=403, detail={"code": "FORBIDDEN"})
+    is_owner, _ = _require_transcript_access(transcript, user, db)
 
     comment_text = (body.get("comment") or "").strip()
 
     # 他ユーザーのコメントは内容問わず変更不可（オーナーは除く）
     if segment.comment and segment.comment_author_user_id not in (None, user["id"]):
-        if not _is_owner(transcript, user["id"]):
+        if not is_owner:
             raise HTTPException(status_code=403, detail={"code": "FORBIDDEN"})
 
     segment.comment = comment_text or None
@@ -2222,9 +2248,8 @@ async def mark_segment_reviewed(
     if segment is None:
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
     transcript = db.get(Transcript, segment.transcript_id)
-    if transcript is None or not _can_access(transcript, user["id"], db):
-        raise HTTPException(status_code=403, detail={"code": "FORBIDDEN"})
-    if not _is_owner(transcript, user["id"]):
+    is_owner, _ = _require_transcript_access(transcript, user, db)
+    if not is_owner:
         share = _get_share(transcript.id, user["id"], db)
         if share is None or not share.can_edit_segments:
             raise HTTPException(status_code=403, detail={"code": "FORBIDDEN", "message": "編集権限がありません"})
@@ -2254,9 +2279,8 @@ async def unmark_segment_reviewed(
     if segment is None:
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
     transcript = db.get(Transcript, segment.transcript_id)
-    if transcript is None or not _can_access(transcript, user["id"], db):
-        raise HTTPException(status_code=403, detail={"code": "FORBIDDEN"})
-    if not _is_owner(transcript, user["id"]):
+    is_owner, _ = _require_transcript_access(transcript, user, db)
+    if not is_owner:
         share = _get_share(transcript.id, user["id"], db)
         if share is None or not share.can_edit_segments:
             raise HTTPException(status_code=403, detail={"code": "FORBIDDEN", "message": "編集権限がありません"})
@@ -2340,7 +2364,20 @@ async def get_presence(
         ),
     ).all()
 
+    # 必要なユーザーIDを先に収集してまとめて取得（N+1 回避）
+    needed_user_ids: set[int] = set()
+    for seg in segs:
+        if seg.reviewed_by_user_id:
+            needed_user_ids.add(seg.reviewed_by_user_id)
+        if seg.bookmarked_by_user_id:
+            needed_user_ids.add(seg.bookmarked_by_user_id)
+        if seg.comment_author_user_id:
+            needed_user_ids.add(seg.comment_author_user_id)
     reviewer_cache: dict[int, User | None] = {}
+    if needed_user_ids:
+        for u in db.scalars(select(User).where(User.id.in_(needed_user_ids))):
+            reviewer_cache[u.id] = u
+
     reviewed_segments: dict[str, dict] = {}
     bookmarked_segments: dict[str, dict] = {}
     commented_segments: dict[str, dict] = {}
@@ -2348,9 +2385,7 @@ async def get_presence(
     for seg in segs:
         sid = str(seg.id)
         if seg.reviewed_by_user_id is not None:
-            if seg.reviewed_by_user_id not in reviewer_cache:
-                reviewer_cache[seg.reviewed_by_user_id] = db.get(User, seg.reviewed_by_user_id)
-            reviewer = reviewer_cache[seg.reviewed_by_user_id]
+            reviewer = reviewer_cache.get(seg.reviewed_by_user_id)
             reviewed_segments[sid] = {
                 "reviewer_name": reviewer.name if reviewer else None,
                 "reviewer_picture": reviewer.picture_url if reviewer else None,
@@ -2358,9 +2393,6 @@ async def get_presence(
             }
         if seg.is_bookmarked:
             bm_author = reviewer_cache.get(seg.bookmarked_by_user_id) if seg.bookmarked_by_user_id else None
-            if seg.bookmarked_by_user_id and seg.bookmarked_by_user_id not in reviewer_cache:
-                reviewer_cache[seg.bookmarked_by_user_id] = db.get(User, seg.bookmarked_by_user_id)
-                bm_author = reviewer_cache[seg.bookmarked_by_user_id]
             bookmarked_segments[sid] = {
                 "memo": seg.bookmark_memo or "",
                 "start_seconds": seg.start_seconds,
@@ -2369,12 +2401,8 @@ async def get_presence(
             }
         if seg.comment:
             cm_author = reviewer_cache.get(seg.comment_author_user_id) if seg.comment_author_user_id else None
-            if seg.comment_author_user_id and seg.comment_author_user_id not in reviewer_cache:
-                reviewer_cache[seg.comment_author_user_id] = db.get(User, seg.comment_author_user_id)
-                cm_author = reviewer_cache[seg.comment_author_user_id]
             commented_segments[sid] = {
                 "comment": seg.comment,
-                "author_user_id": seg.comment_author_user_id,
                 "author_name": cm_author.name if cm_author else "",
                 "author_picture": cm_author.picture_url if cm_author else "",
             }
@@ -2508,15 +2536,14 @@ async def get_noun_clusters(
 ) -> JSONResponse:
     """固有名詞の揺れクラスター一覧を返す。"""
     transcript = db.get(Transcript, transcript_id)
-    if transcript is None or not _can_access(transcript, user["id"], db) or transcript.deleted_at is not None:
-        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
+    _require_transcript_access(transcript, user, db)
     _, clusters = _parse_pickup_suggestions(transcript.pickup_suggestions)
     return JSONResponse({"clusters": clusters})
 
 
 class NounClusterApplyBody(BaseModel):
-    cluster_index: int
-    confirmed_word: str         # 確定する正しい表記
+    cluster_index: Annotated[int, Field(ge=0)]
+    confirmed_word: Annotated[str, Field(min_length=1, max_length=200)]
     register_vocabulary: bool = True  # 語彙辞書に登録するか
 
 
@@ -2531,11 +2558,9 @@ async def apply_noun_cluster(
     import json as _json
 
     transcript = db.get(Transcript, transcript_id)
-    if transcript is None or not _can_access(transcript, user["id"], db) or transcript.deleted_at is not None:
-        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
+    is_owner, _ = _require_transcript_access(transcript, user, db)
 
-    # セグメント編集権限チェック
-    if not _is_owner(transcript, user["id"]):
+    if not is_owner:
         share = _get_share(transcript.id, user["id"], db)
         if share is None or not share.can_edit_segments:
             raise HTTPException(status_code=403, detail={"code": "FORBIDDEN", "message": "セグメントの編集権限がありません"})
@@ -2568,7 +2593,7 @@ async def apply_noun_cluster(
                 new_text = new_text.replace(variant, confirmed)
         if new_text != text:
             seg.text_content = new_text
-            seg.updated_at = datetime.utcnow()
+            seg.updated_at = datetime.now(timezone.utc)
             replaced_count += 1
 
     # 語彙辞書に登録
@@ -3421,10 +3446,9 @@ async def rename_segments_by_effective_name(
     payload: {"from_name": "話者A", "to_name": "山田さん"}
     """
     transcript = db.get(Transcript, transcript_id)
-    if transcript is None or transcript.deleted_at is not None or not _can_access(transcript, user["id"], db):
-        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
+    is_owner, _ = _require_transcript_access(transcript, user, db)
 
-    if not _is_owner(transcript, user["id"]):
+    if not is_owner:
         share = _get_share(transcript.id, user["id"], db)
         if share is None or not share.can_edit_segments:
             raise HTTPException(status_code=403, detail={"code": "FORBIDDEN", "message": "セグメントの編集権限がありません"})

@@ -29,7 +29,7 @@ load_dotenv(_REPO_ROOT / ".env", override=False)
 # - v1.5.0 (キーボードショートカット強化・メディアキー対応・Undo/Redo)
 # - v1.6.0 (デプロイ安全チェック・話者分析バー・セグメントタグ（決定/ToDo）)
 # - v1.7.0 (プレフライトチェック・エクスポート品質ゲート・品質スタンプ埋め込み)
-APP_VERSION = "1.24.10"
+APP_VERSION = "1.25.0"
 
 
 def _env(key: str, default: str | None = None, *, required: bool = False) -> str:
@@ -204,7 +204,7 @@ def load_settings() -> Settings:
         ),
         assemblyai_api_key=_env("ASSEMBLYAI_API_KEY", ""),
         anthropic_api_key=_env("ANTHROPIC_API_KEY", ""),
-        admin_email=_env("ADMIN_EMAIL", "a.ichikawa@lionheart.co.jp").lower(),
+        admin_email=_env("ADMIN_EMAIL", "").lower(),
         test_guest_password=_env("TEST_GUEST_PASSWORD", ""),
         smtp_user=_env("SMTP_USER", ""),
         smtp_password=_env("SMTP_PASSWORD", ""),

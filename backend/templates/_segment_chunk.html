@@ -150,8 +150,8 @@
                 <button type="button"
                     class="segment-action-btn segment-bookmark-btn {{ 'is-bookmarked' if seg.is_bookmarked else '' }}"
                     @click.stop="toggleBookmark({{ seg.id }}, $el.closest('.segment-card'))"
-                    title="{{ 'ブックマーク解除' if seg.is_bookmarked else 'ブックマーク' }}"
-                    aria-label="{{ 'ブックマーク解除' if seg.is_bookmarked else 'ブックマーク' }}">
+                    :title="$el.classList.contains('is-bookmarked') ? 'ブックマーク解除' : 'ブックマーク'"
+                    :aria-label="$el.classList.contains('is-bookmarked') ? 'ブックマーク解除' : 'ブックマーク'">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
                 </button>
                 {% if seg.original_asr_text and seg.original_asr_text != seg.text_content %}
