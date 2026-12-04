@@ -24,6 +24,8 @@
         data-original-asr-text="{{ seg.original_asr_text or '' }}"
         data-bookmarked="{{ '1' if seg.is_bookmarked else '0' }}"
         data-comment="{{ seg.comment or '' }}"
+        data-comment-author-name="{{ comment_authors.get(seg.id, {}).get('name', '') }}"
+        data-comment-author-picture="{{ comment_authors.get(seg.id, {}).get('picture', '') }}"
         style="margin-top: {{ mt }}"
         :class="{
             'in-review-mode':       reviewMode,

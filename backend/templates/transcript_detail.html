@@ -4143,9 +4143,23 @@ function segmentsApp(transcriptId, historyNames) {
                     if (span) span.textContent = '読み込み中...';
                 }
             } catch(e) {
+                sentinel._loading = false;
                 const span = sentinel.querySelector('span');
                 if (span) span.textContent = '読み込みに失敗しました';
-                sentinel._loading = false;
+                // 再試行ボタンを追加
+                if (!sentinel.querySelector('.retry-btn')) {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'retry-btn';
+                    btn.textContent = '再試行';
+                    btn.style.cssText = 'margin-left:10px;font-size:0.8rem;padding:2px 10px;border:1px solid #94a3b8;border-radius:4px;background:#fff;cursor:pointer;color:#475569';
+                    btn.addEventListener('click', () => {
+                        btn.remove();
+                        if (span) span.textContent = '読み込み中...';
+                        this._triggerChunkLoad(sentinel);
+                    });
+                    sentinel.appendChild(btn);
+                }
             }
         },
 

@@ -1565,6 +1565,27 @@ async def transcript_segments_html(
                 or prev_seg.speaker_label
             )
 
+    # ブックマーク・コメントの著者情報マップ（チャンク分のみ）
+    _chunk_user_cache: dict[int, User | None] = {}
+    def _get_chunk_user(uid: int | None) -> "User | None":
+        if uid is None:
+            return None
+        if uid not in _chunk_user_cache:
+            _chunk_user_cache[uid] = db.get(User, uid)
+        return _chunk_user_cache[uid]
+
+    chunk_comment_authors: dict[int, dict] = {}
+    chunk_bookmark_authors: dict[int, dict] = {}
+    for seg in segments:
+        if seg.comment and seg.comment_author_user_id:
+            u = _get_chunk_user(seg.comment_author_user_id)
+            if u:
+                chunk_comment_authors[seg.id] = {"name": u.name, "picture": u.picture_url or ""}
+        if seg.is_bookmarked and seg.bookmarked_by_user_id:
+            u = _get_chunk_user(seg.bookmarked_by_user_id)
+            if u:
+                chunk_bookmark_authors[seg.id] = {"name": u.name, "picture": u.picture_url or ""}
+
     return templates.TemplateResponse(
         request,
         "_segment_chunk.html",
@@ -1576,6 +1597,8 @@ async def transcript_segments_html(
             "prev_effective_name": prev_effective_name,
             "is_owner": is_owner,
             "user": user,
+            "comment_authors": chunk_comment_authors,
+            "bookmark_authors": chunk_bookmark_authors,
         },
     )
 
