@@ -4407,6 +4407,32 @@ body:has(.audio-player-fixed) .sidebar-panel-content {
 }
 .bookmark-item-remove:hover { color: #ef4444; background: #fee2e2; }
 .bookmark-item-remove svg { width: 14px; height: 14px; }
+.bookmark-item-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+.item-author-avatar {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+}
+.item-author-initials {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--color-primary);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
 
 /* ── （？）補完マーカー ────────────────────────────────── */
 /* 整文後テキストに（？）が含まれるセグメントカードの左ボーダー */

@@ -224,6 +224,10 @@ class Segment(Base):
     )
     comment_author: Mapped["User | None"] = relationship(foreign_keys=[comment_author_user_id])
 
+    bookmarked_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
     # 最後にテキストを編集したユーザー（共同編集の帰属表示用）
     last_editor_user_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True

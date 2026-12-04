@@ -1282,14 +1282,36 @@ async def transcript_detail(
 
     # レビュー済みセグメントマップ
     reviewed_segments: dict[int, dict] = {}
+    _user_cache: dict[int, User | None] = {}
+
+    def _get_user(uid: int | None) -> "User | None":
+        if uid is None:
+            return None
+        if uid not in _user_cache:
+            _user_cache[uid] = db.get(User, uid)
+        return _user_cache[uid]
+
     for seg in segments:
         if seg.reviewed_by_user_id is not None:
-            reviewer = db.get(User, seg.reviewed_by_user_id)
+            reviewer = _get_user(seg.reviewed_by_user_id)
             reviewed_segments[seg.id] = {
                 "reviewer_name": reviewer.name if reviewer else None,
                 "reviewer_picture": reviewer.picture_url if reviewer else None,
                 "reviewed_at": seg.reviewed_at.isoformat() if seg.reviewed_at else None,
             }
+
+    # ブックマーク・コメントの著者情報マップ
+    bookmark_authors: dict[int, dict] = {}
+    comment_authors: dict[int, dict] = {}
+    for seg in segments:
+        if seg.is_bookmarked and seg.bookmarked_by_user_id:
+            u = _get_user(seg.bookmarked_by_user_id)
+            if u:
+                bookmark_authors[seg.id] = {"name": u.name, "picture": u.picture_url or ""}
+        if seg.comment and seg.comment_author_user_id:
+            u = _get_user(seg.comment_author_user_id)
+            if u:
+                comment_authors[seg.id] = {"name": u.name, "picture": u.picture_url or ""}
 
     import json as _json
     quality_check_data: list[dict] = []
@@ -1407,6 +1429,8 @@ async def transcript_detail(
             "shares_data": shares_data,
             "current_user_permissions": current_user_permissions,
             "reviewed_segments": reviewed_segments,
+            "bookmark_authors": bookmark_authors,
+            "comment_authors": comment_authors,
             "speaker_stats": speaker_stats,
             "active_polish_init": active_polish_init,
             "has_active_review": has_active_review,
@@ -1803,10 +1827,16 @@ async def toggle_bookmark(
         segment.bookmark_memo = payload["memo"] or None
     if not segment.is_bookmarked:
         segment.bookmark_memo = None  # ブックマーク解除時はメモも削除
+        segment.bookmarked_by_user_id = None
+    else:
+        segment.bookmarked_by_user_id = user["id"]
     db.commit()
+    author = db.get(User, user["id"])
     return JSONResponse({
         "bookmarked": bool(segment.is_bookmarked),
         "memo": segment.bookmark_memo or "",
+        "author_name": author.name if author else "",
+        "author_picture": author.picture_url if author else "",
     })
 
 
@@ -2304,14 +2334,26 @@ async def get_presence(
                 "reviewed_at": seg.reviewed_at.isoformat() if seg.reviewed_at else None,
             }
         if seg.is_bookmarked:
+            bm_author = reviewer_cache.get(seg.bookmarked_by_user_id) if seg.bookmarked_by_user_id else None
+            if seg.bookmarked_by_user_id and seg.bookmarked_by_user_id not in reviewer_cache:
+                reviewer_cache[seg.bookmarked_by_user_id] = db.get(User, seg.bookmarked_by_user_id)
+                bm_author = reviewer_cache[seg.bookmarked_by_user_id]
             bookmarked_segments[sid] = {
                 "memo": seg.bookmark_memo or "",
                 "start_seconds": seg.start_seconds,
+                "author_name": bm_author.name if bm_author else "",
+                "author_picture": bm_author.picture_url if bm_author else "",
             }
         if seg.comment:
+            cm_author = reviewer_cache.get(seg.comment_author_user_id) if seg.comment_author_user_id else None
+            if seg.comment_author_user_id and seg.comment_author_user_id not in reviewer_cache:
+                reviewer_cache[seg.comment_author_user_id] = db.get(User, seg.comment_author_user_id)
+                cm_author = reviewer_cache[seg.comment_author_user_id]
             commented_segments[sid] = {
                 "comment": seg.comment,
                 "author_user_id": seg.comment_author_user_id,
+                "author_name": cm_author.name if cm_author else "",
+                "author_picture": cm_author.picture_url if cm_author else "",
             }
 
     # 整文レビューがアクティブかどうか（ゲストの自動レビューモード同期用）

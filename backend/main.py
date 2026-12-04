@@ -119,6 +119,7 @@ async def lifespan(app: FastAPI):
                     "ALTER TABLE transcript_vocabulary ADD COLUMN created_by_user_id INTEGER",
                     "ALTER TABLE project_vocabulary ADD COLUMN created_by_user_id INTEGER",
                     "ALTER TABLE segments ADD COLUMN tag VARCHAR(20)",
+                    "ALTER TABLE segments ADD COLUMN bookmarked_by_user_id INTEGER",
                 ]:
                     try:
                         _cu.execute(_sql)
@@ -294,7 +295,7 @@ async def lifespan(app: FastAPI):
                 #   alembic_version が毎起動 REPAIR_HEAD に戻り、そのマイグレーション
                 #   (batch_alter_table など) が毎起動再実行される。テーブル再作成で
                 #   display_name 等が消えた 2026-09-08/09 の教訓。
-                _REPAIR_HEAD = 'e6a8b0c2d4f5'
+                _REPAIR_HEAD = 'a2b4c6d8e0f1'
                 _MIGRATION_CHAIN = [
                     '345631e1988b', '724191df3d68', 'ae525721359b', 'b1c2d3e4f5a6',
                     'c2d4e6f8a0b1', 'c4f7e9a3b021', 'd1a9f3c8e042', 'd3e5f7a9b1c2',
@@ -303,6 +304,7 @@ async def lifespan(app: FastAPI):
                     'b3c4d5e6f7a8', 'c5d6e7f8a9b0', 'a3c5e7b9d1f2', 'b4d5e6f7a8c9',
                     'd6e8f0a2b4c6', 'e5f7a9b1c3d4', 'f7b9c1d3e5a6', 'a1b3c5d7e9f0',
                     'b2d4f6a8c0e1', 'c3e5f7a9b1d2', 'd4f6a8b0c2e3', 'e6a8b0c2d4f5',
+                    'a2b4c6d8e0f1',
                 ]
                 def _ver_idx(v):
                     if not v:

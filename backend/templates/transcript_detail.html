@@ -15,9 +15,10 @@
     };
     window.__BOOKMARKS_INIT = [
         {% for seg in segments if seg.is_bookmarked %}
-        { segId: {{ seg.id }}, startSeconds: {{ seg.start_seconds }}, memo: {{ (seg.bookmark_memo or '')|tojson }} }{% if not loop.last %},{% endif %}
+        { segId: {{ seg.id }}, startSeconds: {{ seg.start_seconds }}, memo: {{ (seg.bookmark_memo or '')|tojson }}, authorName: {{ (bookmark_authors.get(seg.id, {}).get('name', ''))|tojson }}, authorPicture: {{ (bookmark_authors.get(seg.id, {}).get('picture', ''))|tojson }} }{% if not loop.last %},{% endif %}
         {% endfor %}
     ];
+    window.__CURRENT_USER_PICTURE = {{ (user.get('picture', ''))|tojson }};
     window.__PEOPLE_REGISTRY = {{ people_registry|tojson }};
     window.__QUALITY_CHECK_DATA = {{ quality_check_data | tojson }};
     window.__SHARES_DATA = {{ shares_data | tojson }};
@@ -1127,6 +1128,8 @@
                     data-original-asr-text="{{ seg.original_asr_text or '' }}"
                     data-bookmarked="{{ '1' if seg.is_bookmarked else '0' }}"
                     data-comment="{{ seg.comment or '' }}"
+                    data-comment-author-name="{{ comment_authors.get(seg.id, {}).get('name', '') }}"
+                    data-comment-author-picture="{{ comment_authors.get(seg.id, {}).get('picture', '') }}"
                     style="margin-top: {{ mt }}"
                     :class="{
                         'in-review-mode':       reviewMode,
@@ -1653,9 +1656,17 @@
                             <li class="bookmark-item">
                                 <div class="bookmark-item-header">
                                     <button type="button" class="bookmark-item-time" @click="jumpToBookmark(bm)" x-text="bm.timeLabel" title="クリックでジャンプ"></button>
+                                    <div class="bookmark-item-actions">
+                                        <template x-if="bm.authorPicture">
+                                            <img :src="bm.authorPicture" :alt="bm.authorName" :title="bm.authorName" class="item-author-avatar">
+                                        </template>
+                                        <template x-if="!bm.authorPicture && bm.authorName">
+                                            <span class="item-author-initials" :title="bm.authorName" x-text="bm.authorName.charAt(0)"></span>
+                                        </template>
                                     <button type="button" class="bookmark-item-remove" @click="toggleBookmarkById(bm.segId)" title="解除" aria-label="ブックマーク解除">
-                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                                    </button>
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                                        </button>
+                                    </div>
                                 </div>
                                 <textarea
                                     class="bookmark-item-memo"
@@ -1701,6 +1712,12 @@
                             <div class="comment-item-header">
                                 <div class="comment-item-time" x-text="c.timeLabel"></div>
                                 <div class="comment-item-actions">
+                                    <template x-if="c.authorPicture">
+                                        <img :src="c.authorPicture" :alt="c.authorName" :title="c.authorName" class="item-author-avatar">
+                                    </template>
+                                    <template x-if="!c.authorPicture && c.authorName">
+                                        <span class="item-author-initials" :title="c.authorName" x-text="c.authorName.charAt(0)"></span>
+                                    </template>
                                     {# プロジェクト辞書登録ボタン（プロジェクト所属時のみ） #}
                                     <template x-if="(window.__TRANSCRIPT_INIT || {}).projectId">
                                         <button type="button"
@@ -2646,7 +2663,9 @@ function segmentsApp(transcriptId, historyNames) {
                 }
                 const startSeconds = parseFloat(card.dataset.startSeconds) || 0;
                 if (data.bookmarked) {
-                    const entry = { segId, startSeconds, memo: data.memo, timeLabel: this._formatSeconds(startSeconds) };
+                    const entry = { segId, startSeconds, memo: data.memo, timeLabel: this._formatSeconds(startSeconds),
+                                    authorName: data.author_name || window.__CURRENT_USER_NAME || '',
+                                    authorPicture: data.author_picture || window.__CURRENT_USER_PICTURE || '' };
                     this.bookmarks = [...this.bookmarks, entry].sort((a, b) => a.startSeconds - b.startSeconds);
                 } else {
                     this.bookmarks = this.bookmarks.filter(b => b.segId !== segId);
@@ -3062,7 +3081,11 @@ function segmentsApp(transcriptId, historyNames) {
                 if (this.segComments[sid] !== v.comment) {
                     this.segComments[sid] = v.comment;
                     const card = document.querySelector(`.segment-card[data-segment-id="${sid}"]`);
-                    if (card) card.dataset.comment = v.comment;
+                    if (card) {
+                        card.dataset.comment = v.comment;
+                        card.dataset.commentAuthorName = v.author_name || '';
+                        card.dataset.commentAuthorPicture = v.author_picture || '';
+                    }
                     changed = true;
                 }
             }
@@ -3554,7 +3577,9 @@ function segmentsApp(transcriptId, historyNames) {
                     const textEl = card.querySelector('.segment-text-remaining');
                     const rawText = textEl ? textEl.textContent.trim() : '';
                     const excerpt = rawText.slice(0, 40) + (rawText.length > 40 ? '…' : '');
-                    return { segId, timeLabel, comment: card.dataset.comment, excerpt };
+                    return { segId, timeLabel, comment: card.dataset.comment, excerpt,
+                             authorName: card.dataset.commentAuthorName || '',
+                             authorPicture: card.dataset.commentAuthorPicture || '' };
                 });
             if (this.segmentComments.length > 0) this.sidebarTab = 'comments';
             else if (this.bookmarks.length > 0) this.sidebarTab = 'bookmarks';
