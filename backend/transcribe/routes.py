@@ -1503,11 +1503,11 @@ async def transcript_segments_html(
     """セグメントHTMLチャンク（遅延読み込み用）。"""
     limit = min(limit, 300)
     transcript = db.get(Transcript, transcript_id)
-    if transcript is None or transcript.deleted_at is not None or not _can_access(transcript, user["id"], db):
-        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
-
     settings = load_settings()
-    is_owner = _is_owner(transcript, user["id"]) or user["email"].lower() == settings.admin_email
+    is_admin = user["email"].lower() == settings.admin_email
+    if transcript is None or transcript.deleted_at is not None or (not is_admin and not _can_access(transcript, user["id"], db)):
+        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
+    is_owner = _is_owner(transcript, user["id"]) or is_admin
 
     # このチャンクのセグメント
     segments = list(
