@@ -651,6 +651,31 @@ html, body {
 .admin-refresh-btn:disabled { opacity: 0.5; cursor: default; }
 .admin-refresh-btn svg { width: 14px; height: 14px; }
 
+/* エラーログセクション */
+.admin-error-count { font-size: 13px; font-weight: 400; color: var(--color-text-muted); margin-left: 4px; }
+.admin-error-filter-input {
+    width: 100%;
+    max-width: 400px;
+    padding: 6px 10px;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    font-size: 13px;
+    background: #fff;
+}
+.admin-error-table { min-width: 700px; }
+.error-row-4xx td { background: #fffbeb; }
+.error-row-5xx td { background: #fef2f2; }
+.admin-error-badge {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 10px;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.badge-4xx { background: #fef3c7; color: #92400e; }
+.badge-5xx { background: #fee2e2; color: #991b1b; }
+
 /* 危険操作セクション */
 .admin-danger-title {
     color: #991b1b;

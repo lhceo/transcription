@@ -214,6 +214,67 @@
         </template>
     </section>
 
+    {# ── エラーログ ── #}
+    <section class="admin-section">
+        <div class="admin-section-head">
+            <h2 class="admin-section-title">エラーログ <span class="admin-error-count" x-show="errorLogs.length > 0" x-text="'(' + errorLogs.length + '件)'" x-cloak></span></h2>
+            <button type="button" class="admin-refresh-btn" @click="loadErrorLogs()" :disabled="errorLogsLoading">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                     stroke-linecap="round" stroke-linejoin="round"
+                     :class="{ 'spinning': errorLogsLoading }" aria-hidden="true">
+                    <polyline points="23 4 23 10 17 10"></polyline>
+                    <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                </svg>
+                更新
+            </button>
+        </div>
+        <template x-if="errorLogsLoading">
+            <p class="admin-menu-loading">読み込み中...</p>
+        </template>
+        <template x-if="!errorLogsLoading && errorLogs.length === 0">
+            <p class="admin-menu-loading">エラーログなし</p>
+        </template>
+        <template x-if="!errorLogsLoading && errorLogs.length > 0">
+            <div>
+                <div style="margin-bottom:8px">
+                    <input type="text" x-model="errorLogsFilter" placeholder="メール / エラーコード / ステータスで絞り込み"
+                           class="admin-error-filter-input">
+                </div>
+                <div class="admin-page-table-wrap">
+                <table class="admin-page-table admin-error-table">
+                    <thead>
+                        <tr>
+                            <th>時刻</th>
+                            <th>ユーザー</th>
+                            <th>メソッド</th>
+                            <th>パス</th>
+                            <th>コード</th>
+                            <th>説明</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <template x-for="log in filteredErrorLogs()" :key="log.id">
+                            <tr :class="log.status_code >= 500 ? 'error-row-5xx' : 'error-row-4xx'">
+                                <td class="admin-col-date" x-text="formatDate(log.created_at)" :title="log.created_at"></td>
+                                <td style="font-size:12px" x-text="log.user_email || '—'"></td>
+                                <td style="font-size:11px;font-weight:600" x-text="log.method"></td>
+                                <td style="font-size:11px;word-break:break-all;max-width:200px" x-text="log.path">
+                                    <template x-if="log.transcript_id">
+                                        <a :href="'/transcripts/' + log.transcript_id" style="color:var(--color-primary)" x-text="log.path"></a>
+                                    </template>
+                                </td>
+                                <td><span class="admin-error-badge" :class="log.status_code >= 500 ? 'badge-5xx' : 'badge-4xx'"
+                                          x-text="(log.error_code || log.status_code)"></span></td>
+                                <td style="font-size:11px;color:var(--color-text-muted)" x-text="log.label || '—'"></td>
+                            </tr>
+                        </template>
+                    </tbody>
+                </table>
+                </div>
+            </div>
+        </template>
+    </section>
+
     {# ── メンテナンスモード ── #}
     <section class="admin-section">
         <h2 class="admin-section-title">メンテナンスモード</h2>

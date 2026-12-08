@@ -285,6 +285,22 @@ async def lifespan(app: FastAPI):
                     """)
                 except Exception:
                     pass
+                try:
+                    _cu.execute("""
+                        CREATE TABLE IF NOT EXISTS error_logs (
+                            id INTEGER NOT NULL PRIMARY KEY,
+                            created_at DATETIME NOT NULL,
+                            user_id INTEGER,
+                            user_email VARCHAR(320),
+                            method VARCHAR(10) NOT NULL,
+                            path VARCHAR(500) NOT NULL,
+                            status_code INTEGER NOT NULL,
+                            error_code VARCHAR(100),
+                            transcript_id INTEGER
+                        )
+                    """)
+                except Exception:
+                    pass
                 # ── alembic_version の安全な更新 ──────────────────────────────
                 # 【重要】新マイグレーション追加時は必ず以下を更新する:
                 #   1. _REPAIR_HEAD を新しいマイグレーションIDに更新
@@ -295,7 +311,7 @@ async def lifespan(app: FastAPI):
                 #   alembic_version が毎起動 REPAIR_HEAD に戻り、そのマイグレーション
                 #   (batch_alter_table など) が毎起動再実行される。テーブル再作成で
                 #   display_name 等が消えた 2026-09-08/09 の教訓。
-                _REPAIR_HEAD = 'a2b4c6d8e0f1'
+                _REPAIR_HEAD = 'b1d3f5a7c9e2'
                 _MIGRATION_CHAIN = [
                     '345631e1988b', '724191df3d68', 'ae525721359b', 'b1c2d3e4f5a6',
                     'c2d4e6f8a0b1', 'c4f7e9a3b021', 'd1a9f3c8e042', 'd3e5f7a9b1c2',
@@ -304,7 +320,7 @@ async def lifespan(app: FastAPI):
                     'b3c4d5e6f7a8', 'c5d6e7f8a9b0', 'a3c5e7b9d1f2', 'b4d5e6f7a8c9',
                     'd6e8f0a2b4c6', 'e5f7a9b1c3d4', 'f7b9c1d3e5a6', 'a1b3c5d7e9f0',
                     'b2d4f6a8c0e1', 'c3e5f7a9b1d2', 'd4f6a8b0c2e3', 'e6a8b0c2d4f5',
-                    'a2b4c6d8e0f1',
+                    'a2b4c6d8e0f1', 'b1d3f5a7c9e2',
                 ]
                 def _ver_idx(v):
                     if not v:
@@ -386,6 +402,30 @@ async def lifespan(app: FastAPI):
     retention_task.add_done_callback(_log_task_error)
     logger.info("自動削除バックグラウンドタスク起動")
 
+    # 2c. エラーログクリーンアップ (30日より古いエントリを毎日削除)
+    async def _error_log_cleanup_loop():
+        from backend.db.session import SessionLocal as _EL_CL_SL
+        from backend.db.models import ErrorLog as _EL_CL_Model
+        from datetime import datetime, timezone, timedelta
+        from sqlalchemy import delete as _sa_delete
+        await asyncio.sleep(60)
+        while True:
+            try:
+                cutoff = datetime.now(timezone.utc) - timedelta(days=30)
+                with _EL_CL_SL() as _db_cl:
+                    result = _db_cl.execute(
+                        _sa_delete(_EL_CL_Model).where(_EL_CL_Model.created_at < cutoff)
+                    )
+                    _db_cl.commit()
+                    if result.rowcount:
+                        logger.info("エラーログ自動削除: %d 件 (30日以上前)", result.rowcount)
+            except Exception as _cl_err:
+                logger.warning("エラーログクリーンアップ失敗: %s", _cl_err)
+            await asyncio.sleep(24 * 3600)
+
+    error_log_cleanup_task = asyncio.create_task(_error_log_cleanup_loop())
+    error_log_cleanup_task.add_done_callback(_log_task_error)
+
     # 2b. B2 自動バックアップ (Tier 2)
     from backend.transcribe.b2_backup import backup_loop as b2_backup_loop
     from pathlib import Path as _BPath
@@ -426,7 +466,8 @@ async def lifespan(app: FastAPI):
         retention_task.cancel()
         wal_task.cancel()
         b2_task.cancel()
-        for task in (retention_task, wal_task, b2_task):
+        error_log_cleanup_task.cancel()
+        for task in (retention_task, wal_task, b2_task, error_log_cleanup_task):
             try:
                 await task
             except asyncio.CancelledError:
@@ -504,6 +545,66 @@ async def _redirect_to_login_handler(
             },
         )
     return RedirectResponse(url="/login", status_code=302)
+
+
+_ERROR_LOG_SKIP_PREFIXES = ("/static/", "/health", "/auth/")
+
+_ERROR_CODE_LABELS: dict[str, str] = {
+    "NOT_FOUND": "セグメントまたは文字起こしが見つかりません（削除済みの可能性）",
+    "FORBIDDEN": "アクセス権限がありません",
+    "INVALID_TEXT": "テキストが空のまま保存されました",
+    "AUDIO_NOT_FOUND": "音声ファイルが見つかりません",
+    "UNAUTHENTICATED": "セッション切れ（再ログインが必要）",
+    "FFMPEG_NOT_FOUND": "サーバー設定エラー（ffmpeg が見つかりません）",
+    "COST_LIMIT_EXCEEDED": "月次コスト上限に達しました",
+    "STORAGE_FULL": "ストレージ容量が上限に達しています",
+}
+
+
+@app.exception_handler(HTTPException)
+async def _http_exception_handler(
+    request: Request, exc: HTTPException
+) -> JSONResponse:
+    path = request.url.path
+    # 静的ファイル・ヘルスチェック・認証フローはログ不要
+    if any(path.startswith(p) for p in _ERROR_LOG_SKIP_PREFIXES):
+        if isinstance(exc.detail, (dict, list)):
+            return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+    # 401 は通常の未認証フロー（_RedirectToLogin 経由外）なのでスキップ
+    if exc.status_code == 401:
+        if isinstance(exc.detail, (dict, list)):
+            return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+    try:
+        from backend.db.session import SessionLocal as _EL_SL
+        from backend.db.models import ErrorLog as _EL_Model
+        import re as _re
+        user = request.session.get("user") if hasattr(request, "session") else None
+        error_code = None
+        if isinstance(exc.detail, dict):
+            error_code = exc.detail.get("code")
+        m = _re.search(r"/(?:api/)?transcripts/(\d+)", path)
+        transcript_id = int(m.group(1)) if m else None
+        with _EL_SL() as _db_el:
+            _db_el.add(_EL_Model(
+                user_id=user.get("id") if user else None,
+                user_email=user.get("email") if user else None,
+                method=request.method,
+                path=path,
+                status_code=exc.status_code,
+                error_code=error_code,
+                transcript_id=transcript_id,
+            ))
+            _db_el.commit()
+    except Exception as _el_err:
+        logger.warning("エラーログ保存失敗: %s", _el_err)
+
+    if isinstance(exc.detail, (dict, list)):
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
 
 
 app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
@@ -1072,6 +1173,36 @@ async def admin_delete_transcript(
     delete_stored_audio(transcript_id)
     logger.info("管理者 %s が transcript %d を全削除", user["email"], transcript_id)
     return JSONResponse({"deleted": True})
+
+
+@app.get("/api/admin/error-logs")
+async def admin_error_logs(
+    user: AdminUser,
+    db: Annotated[Session, Depends(get_db)],
+) -> JSONResponse:
+    """管理者専用: 直近100件のエラーログ。"""
+    from backend.db.models import ErrorLog
+    logs = list(db.scalars(
+        select(ErrorLog)
+        .order_by(ErrorLog.created_at.desc())
+        .limit(100)
+    ))
+    return JSONResponse({
+        "logs": [
+            {
+                "id": log.id,
+                "created_at": log.created_at.isoformat() if log.created_at else None,
+                "user_email": log.user_email,
+                "method": log.method,
+                "path": log.path,
+                "status_code": log.status_code,
+                "error_code": log.error_code,
+                "transcript_id": log.transcript_id,
+                "label": _ERROR_CODE_LABELS.get(log.error_code or "", ""),
+            }
+            for log in logs
+        ]
+    })
 
 
 @app.get("/admin", response_class=HTMLResponse)

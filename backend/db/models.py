@@ -573,3 +573,22 @@ class PolishLog(Base):
     job_status: Mapped[str] = mapped_column(String(20), nullable=False, server_default='done')
 
     transcript: Mapped["Transcript"] = relationship(back_populates="polish_logs")
+
+
+# ── error_logs ────────────────────────────────────────────────────────────────
+class ErrorLog(Base):
+    """ユーザーが遭遇した HTTP エラーの自動記録。管理者ダッシュボードで確認できる。"""
+
+    __tablename__ = "error_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, index=True
+    )
+    user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    user_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    method: Mapped[str] = mapped_column(String(10), nullable=False)
+    path: Mapped[str] = mapped_column(String(500), nullable=False)
+    status_code: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    error_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    transcript_id: Mapped[int | None] = mapped_column(Integer, nullable=True)

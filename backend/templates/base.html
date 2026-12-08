@@ -540,9 +540,13 @@
             polishJobs: [],
             maintenance: false,
             maintenanceLoading: false,
+            errorLogs: [],
+            errorLogsLoading: false,
+            errorLogsFilter: '',
             initPage() {
                 this.load();
                 this.checkMaintenance();
+                this.loadErrorLogs();
                 setInterval(() => this.load(), 30_000);
             },
             toggle() {
@@ -617,6 +621,28 @@
                 } catch (e) {
                     window.showToast('削除に失敗しました', 'error');
                 }
+            },
+            async loadErrorLogs() {
+                this.errorLogsLoading = true;
+                try {
+                    const res = await fetch('/api/admin/error-logs');
+                    if (!res.ok) throw new Error(res.status);
+                    const data = await res.json();
+                    this.errorLogs = data.logs || [];
+                } catch (e) {
+                    // エラーログ取得失敗は静かに無視（無限ループ防止）
+                } finally {
+                    this.errorLogsLoading = false;
+                }
+            },
+            filteredErrorLogs() {
+                if (!this.errorLogsFilter) return this.errorLogs;
+                const f = this.errorLogsFilter;
+                return this.errorLogs.filter(l =>
+                    (l.error_code || '').includes(f) ||
+                    (l.user_email || '').includes(f) ||
+                    String(l.status_code).includes(f)
+                );
             },
             formatDate(iso) {
                 if (!iso) return '—';
