@@ -32,5 +32,9 @@ if _settings.has_google_oauth:
             "scope": "openid email profile https://www.googleapis.com/auth/drive.file",
             # PKCE: モダンな OAuth 2.0 ベストプラクティス
             "code_challenge_method": "S256",
+            # offline アクセスを要求して refresh_token を取得する
+            "access_type": "offline",
+            # 毎回同意画面を表示して refresh_token を確実に返させる
+            "prompt": "consent",
         },
     )

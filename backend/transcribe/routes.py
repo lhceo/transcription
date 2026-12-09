@@ -3282,14 +3282,49 @@ async def export_to_google_docs(
     if not is_admin and not _can_access(transcript, user["id"], db):
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
 
-    # Google アクセストークンの取得・有効期限チェック
+    # Google アクセストークンの取得・有効期限チェック（期限切れなら refresh_token で自動更新）
     access_token: str = request.session.get("google_access_token", "")
     expires_at: int = request.session.get("google_token_expires_at", 0)
-    if not access_token or (expires_at and time.time() > expires_at - 60):
-        raise HTTPException(
-            status_code=401,
-            detail={"code": "GOOGLE_AUTH_REQUIRED", "message": "Google への再ログインが必要です"},
-        )
+    token_expired = not access_token or (expires_at and time.time() > expires_at - 60)
+
+    if token_expired:
+        # DB から refresh_token を取得して自動更新を試みる
+        db_user = db.get(User, user["id"])
+        refresh_token = db_user.google_refresh_token if db_user else None
+        if refresh_token:
+            try:
+                async with httpx.AsyncClient(timeout=10.0) as _rc:
+                    _r = await _rc.post(
+                        "https://oauth2.googleapis.com/token",
+                        data={
+                            "client_id": settings.google_oauth_client_id,
+                            "client_secret": settings.google_oauth_client_secret,
+                            "refresh_token": refresh_token,
+                            "grant_type": "refresh_token",
+                        },
+                    )
+                if _r.status_code == 200:
+                    _new = _r.json()
+                    access_token = _new["access_token"]
+                    request.session["google_access_token"] = access_token
+                    request.session["google_token_expires_at"] = int(time.time()) + _new.get("expires_in", 3600)
+                else:
+                    raise HTTPException(
+                        status_code=401,
+                        detail={"code": "GOOGLE_AUTH_REQUIRED", "message": "Google への再ログインが必要です"},
+                    )
+            except HTTPException:
+                raise
+            except Exception:
+                raise HTTPException(
+                    status_code=401,
+                    detail={"code": "GOOGLE_AUTH_REQUIRED", "message": "Google への再ログインが必要です"},
+                )
+        else:
+            raise HTTPException(
+                status_code=401,
+                detail={"code": "GOOGLE_AUTH_REQUIRED", "message": "Google への再ログインが必要です"},
+            )
 
     # エクスポート用テキストを生成（TXT と同じ内容）
     segments = list(

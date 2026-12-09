@@ -59,6 +59,8 @@ class User(Base):
     company: Mapped[str | None] = mapped_column(String(200), nullable=True)
     job_title: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
+    google_refresh_token: Mapped[str | None] = mapped_column(String(512), nullable=True)
+
     transcripts: Mapped[list["Transcript"]] = relationship(
         back_populates="user",
         cascade="all, delete-orphan",

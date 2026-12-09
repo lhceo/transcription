@@ -143,6 +143,16 @@ async def auth_google_callback(request: Request) -> RedirectResponse:
         db.refresh(user)
         user_id = user.id
 
+    # refresh_token を DB に保存（Google Drive トークン自動更新用）
+    refresh_token = token.get("refresh_token")
+    if refresh_token:
+        with SessionLocal() as db:
+            u = db.get(User, user_id)
+            if u:
+                u.google_refresh_token = refresh_token
+                db.commit()
+        logger.debug("google_refresh_token を保存しました: user_id=%s", user_id)
+
     # セッションにユーザー情報を保存
     request.session["user"] = {
         "id": user_id,
