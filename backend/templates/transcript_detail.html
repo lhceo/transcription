@@ -270,7 +270,7 @@
             </svg>
             <span class="detail-expiry-text">
                 {% if _es.level == 'critical' %}
-                    まもなく自動削除されます
+                    まもなく自動削除されます — <strong>エクスポートはお済みですか？削除後は復元できません。</strong>
                 {% elif _es.level == 'expired' %}
                     自動削除予定
                 {% else %}
@@ -6164,6 +6164,17 @@ function segmentsApp(transcriptId, historyNames) {
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({text: newText}),
                 });
+                if (res.status === 401) {
+                    this.saveStatus = 'error';
+                    if (!this._saveErrorToast || !this._saveErrorToast.parentNode) {
+                        this._saveErrorToast = window.showToast(
+                            'セッションが切れています。ページをリロードしてください（編集内容はブラウザに残っています）。',
+                            'error', 0,
+                            { label: 'リロード', onClick: () => location.reload() }
+                        );
+                    }
+                    return;
+                }
                 if (!res.ok) throw new Error(await res.text());
                 // undo スタックに積む（保存成功時のみ）。新規編集でredo履歴をクリア。
                 this.redoStack = [];

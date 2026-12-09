@@ -312,8 +312,8 @@
     </header>
     {% endblock %}
 
-    {# メンテナンスモード稼働中バナー（管理者のみ表示） #}
-    {% if is_admin %}
+    {# メンテナンスモード稼働中バナー（全ログインユーザーに表示） #}
+    {% if user %}
     <div x-data="{ on: false }"
          x-init="fetch('/api/admin/maintenance/status').then(r=>r.json()).then(d=>{on=d.active}).catch(()=>{})"
          @maintenance-changed.window="on = $event.detail.active"
@@ -324,8 +324,12 @@
             <line x1="12" y1="9" x2="12" y2="13"></line>
             <line x1="12" y1="17" x2="12.01" y2="17"></line>
         </svg>
+        {% if is_admin %}
         <span><strong>メンテナンスモード稼働中</strong> — 管理者以外のユーザーはアクセスできません</span>
         <a href="/admin" class="maintenance-admin-banner-link">管理ページへ →</a>
+        {% else %}
+        <span><strong>メンテナンス中です</strong> — 現在一部の機能が一時的に制限されています。しばらくお待ちください。</span>
+        {% endif %}
     </div>
     {% endif %}
 

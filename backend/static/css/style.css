@@ -4748,6 +4748,31 @@ body:has(.audio-player-fixed) .sidebar-panel-content {
     line-height: 1.7;
 }
 
+.help-score-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 12px 0 16px;
+    font-size: 13px;
+}
+.help-score-table th,
+.help-score-table td {
+    padding: 8px 12px;
+    border: 1px solid #e2e8f0;
+    text-align: left;
+    vertical-align: top;
+}
+.help-score-table th {
+    background: #f8fafc;
+    font-weight: 600;
+    color: var(--color-text-secondary);
+    white-space: nowrap;
+}
+.help-score-table td:nth-child(2) {
+    white-space: nowrap;
+    font-weight: 600;
+    color: var(--color-primary);
+}
+
 @media (max-width: 640px) {
     .help-toc-list {
         columns: 1;
