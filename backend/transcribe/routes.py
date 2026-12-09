@@ -196,7 +196,7 @@ async def list_shares(
     """共有先ユーザー一覧を返す（オーナーのみ）。"""
     transcript = db.get(Transcript, transcript_id)
     if transcript is None or not _is_owner(transcript, user["id"]) or transcript.deleted_at is not None:
-        raise HTTPException(status_code=404)
+        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
     shares = db.scalars(
         select(TranscriptShare)
         .where(TranscriptShare.transcript_id == transcript_id)
@@ -227,12 +227,12 @@ async def add_share(
     """共有先を追加する（オーナーのみ）。追加後に招待メールを送信する。"""
     transcript = db.get(Transcript, transcript_id)
     if transcript is None or not _is_owner(transcript, user["id"]) or transcript.deleted_at is not None:
-        raise HTTPException(status_code=404)
+        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
     if body.shared_with_user_id == user["id"]:
         raise HTTPException(status_code=400, detail="自分自身には共有できません")
     target = db.get(User, body.shared_with_user_id)
     if target is None:
-        raise HTTPException(status_code=404, detail="ユーザーが見つかりません")
+        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
     existing = db.scalar(
         select(TranscriptShare).where(
             TranscriptShare.transcript_id == transcript_id,
@@ -279,7 +279,7 @@ async def remove_share(
     """共有を解除する（オーナーのみ）。"""
     transcript = db.get(Transcript, transcript_id)
     if transcript is None or not _is_owner(transcript, user["id"]) or transcript.deleted_at is not None:
-        raise HTTPException(status_code=404)
+        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
     share = db.scalar(
         select(TranscriptShare).where(
             TranscriptShare.transcript_id == transcript_id,
@@ -303,7 +303,7 @@ async def update_share_permissions(
     """共有権限を更新する（オーナーのみ）。"""
     transcript = db.get(Transcript, transcript_id)
     if transcript is None or not _is_owner(transcript, user["id"]) or transcript.deleted_at is not None:
-        raise HTTPException(status_code=404)
+        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
     share = db.scalar(
         select(TranscriptShare).where(
             TranscriptShare.transcript_id == transcript_id,
@@ -311,7 +311,7 @@ async def update_share_permissions(
         )
     )
     if share is None:
-        raise HTTPException(status_code=404, detail="共有レコードが見つかりません")
+        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
     if body.can_edit_segments is not None:
         share.can_edit_segments = body.can_edit_segments
     if body.can_edit_meeting_info is not None:
@@ -780,56 +780,58 @@ async def create_transcript_multi(
     # ──── 各ファイルを一時保存 ────────────────────────────────────────────
     tmp_paths: list[Path] = []
     try:
-        for upload in files:
-            try:
-                save_path, _ = await save_upload_to_tmp(upload, max_bytes=MAX_UPLOAD_BYTES)
-                tmp_paths.append(save_path)
-            except UploadTooLargeError:
+        try:
+            for upload in files:
+                try:
+                    save_path, _ = await save_upload_to_tmp(upload, max_bytes=MAX_UPLOAD_BYTES)
+                    tmp_paths.append(save_path)
+                except UploadTooLargeError:
+                    raise HTTPException(
+                        status_code=413,
+                        detail={"code": "FILE_TOO_LARGE", "message": f"{upload.filename}: ファイルサイズが 2GB を超えています。"},
+                    )
+
+            total_size = sum(p.stat().st_size for p in tmp_paths)
+
+            # ストレージ容量チェック
+            if would_exceed_hard_limit(total_size):
+                usage = get_storage_summary()
                 raise HTTPException(
                     status_code=413,
-                    detail={"code": "FILE_TOO_LARGE", "message": f"{upload.filename}: ファイルサイズが 2GB を超えています。"},
+                    detail={
+                        "code": "STORAGE_HARD_LIMIT_EXCEEDED",
+                        "message": f"ストレージが満杯です ({usage.used_pretty} / {usage.limit_pretty})。古い文字起こしを削除してから再度アップロードしてください。",
+                        "usage": {"used_bytes": usage.used_bytes, "limit_bytes": usage.limit_bytes, "percent": usage.percent},
+                    },
                 )
 
-        total_size = sum(p.stat().st_size for p in tmp_paths)
+            # ──── ffmpeg で結合 ───────────────────────────────────────────────
+            import uuid as _uuid
+            merge_dir = _UPLOADS_DIR / str(_uuid.uuid4())
+            merge_dir.mkdir(parents=True, exist_ok=True)
+            merged_path = merge_dir / "merged.m4a"
 
-        # ストレージ容量チェック
-        if would_exceed_hard_limit(total_size):
-            usage = get_storage_summary()
-            raise HTTPException(
-                status_code=413,
-                detail={
-                    "code": "STORAGE_HARD_LIMIT_EXCEEDED",
-                    "message": f"ストレージが満杯です ({usage.used_pretty} / {usage.limit_pretty})。古い文字起こしを削除してから再度アップロードしてください。",
-                    "usage": {"used_bytes": usage.used_bytes, "limit_bytes": usage.limit_bytes, "percent": usage.percent},
-                },
-            )
-
-        # ──── ffmpeg で結合 ───────────────────────────────────────────────
-        import uuid as _uuid
-        merge_dir = _UPLOADS_DIR / str(_uuid.uuid4())
-        merge_dir.mkdir(parents=True, exist_ok=True)
-        merged_path = merge_dir / "merged.m4a"
-
-        try:
-            await merge_audio_files(tmp_paths, merged_path)
-        except FileNotFoundError:
-            raise HTTPException(
-                status_code=500,
-                detail={"code": "FFMPEG_NOT_FOUND", "message": "ffmpeg が見つかりません。サーバー管理者に連絡してください。"},
-            )
-        except RuntimeError as exc:
-            raise HTTPException(
-                status_code=500,
-                detail={"code": "MERGE_ERROR", "message": str(exc)},
-            )
-
-        # 元ファイルの一時ディレクトリを削除（結合済みのみ保存）
-        for p in tmp_paths:
             try:
-                shutil.rmtree(p.parent, ignore_errors=True)
-            except Exception:
-                pass
-        tmp_paths.clear()
+                await merge_audio_files(tmp_paths, merged_path)
+            except FileNotFoundError:
+                raise HTTPException(
+                    status_code=500,
+                    detail={"code": "FFMPEG_NOT_FOUND", "message": "ffmpeg が見つかりません。サーバー管理者に連絡してください。"},
+                )
+            except RuntimeError as exc:
+                raise HTTPException(
+                    status_code=500,
+                    detail={"code": "MERGE_ERROR", "message": str(exc)},
+                )
+
+        finally:
+            # 元ファイルの一時ディレクトリを必ず削除（ffmpeg エラー時も含む）
+            for p in tmp_paths:
+                try:
+                    shutil.rmtree(p.parent, ignore_errors=True)
+                except Exception:
+                    pass
+            tmp_paths.clear()
 
         merged_size = merged_path.stat().st_size
 
@@ -920,19 +922,8 @@ async def create_transcript_multi(
         return templates.TemplateResponse(request, "_transcript_row.html", {"transcript": transcript})
 
     except HTTPException:
-        # tmp ファイルをクリーンアップしてから再送出
-        for p in tmp_paths:
-            try:
-                shutil.rmtree(p.parent, ignore_errors=True)
-            except Exception:
-                pass
         raise
     except Exception as exc:
-        for p in tmp_paths:
-            try:
-                shutil.rmtree(p.parent, ignore_errors=True)
-            except Exception:
-                pass
         logger.exception("create_transcript_multi 予期しないエラー: %s", exc)
         raise HTTPException(status_code=500, detail={"code": "UNEXPECTED_ERROR", "message": f"予期しないエラーが発生しました: {exc}"})
 
@@ -1794,7 +1785,16 @@ async def delete_segment(
         if share is None or not share.can_edit_segments:
             raise HTTPException(status_code=403, detail={"code": "FORBIDDEN"})
 
+    deleted_order_index = segment.order_index
+    deleted_transcript_id = segment.transcript_id
     db.delete(segment)
+    # 削除後に後続セグメントの order_index を詰める
+    db.execute(
+        Segment.__table__.update()
+        .where(Segment.__table__.c.transcript_id == deleted_transcript_id)
+        .where(Segment.__table__.c.order_index > deleted_order_index)
+        .values(order_index=Segment.__table__.c.order_index - 1)
+    )
     db.commit()
     return JSONResponse({"deleted": segment_id})
 
@@ -2668,7 +2668,7 @@ async def delete_user_vocabulary(
 ) -> Response:
     vocab = db.get(UserVocabulary, vocab_id)
     if not vocab or vocab.user_id != user["id"]:
-        raise HTTPException(status_code=404)
+        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
     db.delete(vocab)
     db.commit()
     return Response(status_code=204)
@@ -2683,7 +2683,7 @@ async def update_user_vocabulary(
 ) -> JSONResponse:
     vocab = db.get(UserVocabulary, vocab_id)
     if not vocab or vocab.user_id != user["id"]:
-        raise HTTPException(status_code=404)
+        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
     word = str(payload.get("word") or "").strip()[:200]
     if not word:
         raise HTTPException(status_code=422, detail={"code": "WORD_REQUIRED"})

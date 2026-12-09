@@ -618,7 +618,7 @@ async def add_vocabulary(
     _get_project_or_404(project_id, user["id"], db)
     word = body.word.strip()
     if not word:
-        raise HTTPException(status_code=400, detail="単語は必須です")
+        raise HTTPException(status_code=400, detail={"code": "INVALID_WORD", "message": "単語が空です"})
     meaning = body.meaning.strip() if body.meaning else None
     reading = body.reading.strip() if body.reading else None
     vocab = ProjectVocabulary(project_id=project_id, word=word, meaning=meaning, reading=reading,
@@ -671,7 +671,7 @@ async def update_vocabulary(
     if 'word' in fields:
         word = (body.word or "").strip()
         if not word:
-            raise HTTPException(status_code=400, detail="単語は必須です")
+            raise HTTPException(status_code=400, detail={"code": "INVALID_WORD", "message": "単語が空です"})
         vocab.word = word
     if 'reading' in fields:
         vocab.reading = body.reading.strip() if body.reading else None

@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 
 # ポーリング間隔と最大時間
 POLL_INTERVAL_SECONDS = 5
-POLL_TIMEOUT_SECONDS = 60 * 60 * 6  # 6時間（極端な保険、通常はもっと早く完了）
+POLL_TIMEOUT_SECONDS = 60 * 30  # 30分（通常の処理は数分で完了）
 
 
 def _normalize_speaker_label(aai_label: str, label_map: dict[str, str]) -> str:
@@ -443,7 +443,7 @@ async def process_transcript(transcript_id: int, audio_path: Path, *, speakers_e
                 )
                 await _mark_failed(
                     transcript_id,
-                    "処理がタイムアウトしました（6時間を超えました）",
+                    "処理がタイムアウトしました（30分を超えました）",
                 )
                 return
             logger.debug(
@@ -472,8 +472,8 @@ async def process_transcript(transcript_id: int, audio_path: Path, *, speakers_e
         _merged_count = 0
         try:
             _merged_count = _auto_merge_segments(transcript_id)
-        except Exception:
-            logger.exception("自動結合に失敗: transcript_id=%s", transcript_id)
+        except Exception as e:
+            logger.error("自動マージ失敗（セグメント保存は完了済み）: %s", e, exc_info=True)
 
         # 5b2. フィラー・繰り返しの自動除去（ルールベース・失敗しても継続）
         _filler_cleaned_count = 0

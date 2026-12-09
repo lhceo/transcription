@@ -420,7 +420,7 @@ async def lifespan(app: FastAPI):
                     if result.rowcount:
                         logger.info("エラーログ自動削除: %d 件 (30日以上前)", result.rowcount)
             except Exception as _cl_err:
-                logger.warning("エラーログクリーンアップ失敗: %s", _cl_err)
+                logger.error("エラーログクリーンアップ失敗: %s", _cl_err, exc_info=True)
             await asyncio.sleep(24 * 3600)
 
     error_log_cleanup_task = asyncio.create_task(_error_log_cleanup_loop())
