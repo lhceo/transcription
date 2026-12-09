@@ -1719,6 +1719,9 @@ async def update_segment(
         segment.is_edited = True
         segment.last_editor_user_id = user["id"]
         # テキスト変更時はレビューをリセット
+        if segment.reviewed_by_user_id:
+            logger.info("レビュー状態リセット: segment=%d reviewed_by=%d edited_by=%d",
+                        segment.id, segment.reviewed_by_user_id, user["id"])
         segment.reviewed_by_user_id = None
         segment.reviewed_at = None
 
@@ -1785,16 +1788,17 @@ async def delete_segment(
         if share is None or not share.can_edit_segments:
             raise HTTPException(status_code=403, detail={"code": "FORBIDDEN"})
 
-    deleted_order_index = segment.order_index
     deleted_transcript_id = segment.transcript_id
     db.delete(segment)
-    # 削除後に後続セグメントの order_index を詰める
-    db.execute(
-        Segment.__table__.update()
-        .where(Segment.__table__.c.transcript_id == deleted_transcript_id)
-        .where(Segment.__table__.c.order_index > deleted_order_index)
-        .values(order_index=Segment.__table__.c.order_index - 1)
-    )
+    db.flush()
+    # 全セグメントを再連番（並行削除による order_index 衝突を防ぐ）
+    _remaining = db.scalars(
+        select(Segment)
+        .where(Segment.transcript_id == deleted_transcript_id)
+        .order_by(Segment.order_index)
+    ).all()
+    for _i, _seg in enumerate(_remaining):
+        _seg.order_index = _i
     db.commit()
     return JSONResponse({"deleted": segment_id})
 
@@ -2285,6 +2289,8 @@ async def unmark_segment_reviewed(
         if share is None or not share.can_edit_segments:
             raise HTTPException(status_code=403, detail={"code": "FORBIDDEN", "message": "編集権限がありません"})
 
+    logger.info("レビュー状態リセット(手動): segment=%d reviewed_by=%s reset_by=%d",
+                segment.id, segment.reviewed_by_user_id, user["id"])
     segment.reviewed_by_user_id = None
     segment.reviewed_at = None
     db.commit()
@@ -3308,6 +3314,10 @@ async def export_to_google_docs(
                     access_token = _new["access_token"]
                     request.session["google_access_token"] = access_token
                     request.session["google_token_expires_at"] = int(time.time()) + _new.get("expires_in", 3600)
+                    # Google が新しい refresh_token を発行した場合は DB に保存
+                    if "refresh_token" in _new and db_user:
+                        db_user.google_refresh_token = _new["refresh_token"]
+                        db.commit()
                 else:
                     raise HTTPException(
                         status_code=401,

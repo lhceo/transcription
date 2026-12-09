@@ -364,7 +364,7 @@ async def lifespan(app: FastAPI):
                         logger.debug("カラム確認OK: %s.%s", _tbl, _col)
                     else:
                         logger.error("カラム不足: %s.%s が存在しません", _tbl, _col)
-                _co.execute("PRAGMA wal_checkpoint(PASSIVE)")
+                _co.execute("PRAGMA wal_checkpoint(TRUNCATE)")
                 _co.close()
                 logger.info("スキーマ修復完了")
         except Exception as _e:
@@ -450,7 +450,7 @@ async def lifespan(app: FastAPI):
         while True:
             try:
                 conn = sqlite3.connect(str(RESOLVED_DB_PATH))
-                conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
                 conn.close()
                 logger.debug("WAL チェックポイント完了")
             except Exception as e:

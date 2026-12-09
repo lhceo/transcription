@@ -1415,8 +1415,8 @@ async def _polish_bg_task(
                 if _log_err and _log_err.job_status == 'running':
                     _log_err.job_status = 'error'
                     _db_err.commit()
-            except Exception:
-                pass
+            except Exception as _e:
+                logger.error("PolishLog エラーステータス更新失敗: %s", _e, exc_info=True)
             finally:
                 _db_err.close()
 
@@ -1642,7 +1642,8 @@ async def polish_accept(
         seg = db.get(Segment, seg_id)
         if seg and seg.transcript_id == transcript_id:
             if seg.text_content != text:
-                seg.pre_polish_text = seg.text_content
+                if seg.pre_polish_text is None:
+                    seg.pre_polish_text = seg.text_content
                 seg.text_content = text
                 seg.is_edited = True
             seg.is_polished = True  # テキスト変更有無にかかわらず整文済みにマーク
@@ -1693,7 +1694,8 @@ async def polish_accept_one(
     if not seg or seg.transcript_id != transcript_id:
         raise HTTPException(status_code=404, detail="セグメントが見つかりません")
     if seg.text_content != body.text:
-        seg.pre_polish_text = seg.text_content
+        if seg.pre_polish_text is None:
+            seg.pre_polish_text = seg.text_content
         seg.text_content = body.text
         seg.is_edited = True
         seg.is_polished = True
