@@ -603,6 +603,24 @@ async def _http_exception_handler(
     except Exception as _el_err:
         logger.warning("エラーログ保存失敗: %s", _el_err)
 
+    if exc.status_code >= 500:
+        try:
+            from backend.transcribe.chatwork import notify_critical_error
+            from backend.config import load_settings as _ls
+            _s = _ls()
+            _admin_url = (f"{_s.app_base_url}/admin") if _s.app_base_url else "(Noto管理画面 > エラーログ)"
+            asyncio.create_task(notify_critical_error(
+                status_code=exc.status_code,
+                error_code=error_code,
+                path=path,
+                method=request.method,
+                user_email=user.get("email") if user else None,
+                error_label=_ERROR_CODE_LABELS.get(error_code or "", "サーバー内部エラー"),
+                admin_url=_admin_url,
+            ))
+        except Exception as _notify_err:
+            logger.warning("Chatwork エラー通知タスク作成失敗: %s", _notify_err)
+
     if isinstance(exc.detail, (dict, list)):
         return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})

@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 # 最後にアラートを送った時刻（サーバー再起動でリセットされる）
 _last_alert_ts: float = 0
 _last_save_failure_ts: float = 0
+_last_error_notify_ts: float = 0
 
 
 async def send_message(room_id: str, api_token: str, body: str) -> None:
@@ -132,6 +133,47 @@ async def notify_save_failure(
     await send_message(settings.chatwork_room_id, settings.chatwork_api_token, body)
     _last_save_failure_ts = now
     logger.warning("Chatwork 保存失敗通知送信: user=%s transcript=%s seg=%s", user_email, transcript_id, segment_id)
+
+
+async def notify_critical_error(
+    status_code: int,
+    error_code: str | None,
+    path: str,
+    method: str,
+    user_email: str | None,
+    error_label: str,
+    admin_url: str,
+) -> None:
+    """5xx エラー発生時に Chatwork へ即時通知（5分に1回まで）。"""
+    global _last_error_notify_ts
+    from backend.config import load_settings
+    settings = load_settings()
+    if not settings.has_chatwork:
+        return
+
+    now = time.time()
+    if now - _last_error_notify_ts < 300:
+        logger.debug("Chatwork エラー通知スキップ（5分以内に送信済み）")
+        return
+
+    from datetime import datetime, timezone
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    ec = error_code or "UNKNOWN"
+    user_str = user_email or "不明"
+
+    body = (
+        f"[info][title]🚨 Noto: サーバーエラーが発生しました ({status_code})[/title]"
+        f"時刻: {ts}\n"
+        f"ユーザー: {user_str}\n"
+        f"操作: {method} {path}\n"
+        f"エラーコード: {ec}\n"
+        f"説明: {error_label}\n\n"
+        f"▶ 管理画面でエラーログを確認してください:\n{admin_url}"
+        "[/info]"
+    )
+    await send_message(settings.chatwork_room_id, settings.chatwork_api_token, body)
+    _last_error_notify_ts = now
+    logger.info("Chatwork エラー通知送信: status=%d code=%s path=%s", status_code, ec, path)
 
 
 def _fmt_alert(balance: "AnthropicBalanceSummary") -> str:
