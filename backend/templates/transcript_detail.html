@@ -7129,6 +7129,7 @@ function segmentsApp(transcriptId, historyNames) {
                 // window.__SPEAKERS を更新してpreflightが古い名前を参照しないようにする
                 this._updateSpeakersCache(fromName, newName);
                 this.recolorByName();
+                this._updateSpeakerBar(fromName, newName);
                 if (this.history.indexOf(newName) < 0) this.history.unshift(newName);
                 this._addToParticipants(newName);
                 // undoスタックに積む
@@ -7138,6 +7139,19 @@ function segmentsApp(transcriptId, historyNames) {
             } catch (e) {
                 window.showToast(e.message, 'error');
             }
+        },
+
+        // 話者分析バーの表示を更新（バーは静的HTMLなのでリネーム後に手動で更新）
+        _updateSpeakerBar(fromName, newName) {
+            document.querySelectorAll('.speaker-chart-legend-name').forEach(el => {
+                if (el.textContent.trim() === fromName) el.textContent = newName;
+            });
+            document.querySelectorAll('.speaker-chart-segment[title]').forEach(el => {
+                const t = el.getAttribute('title') || '';
+                if (t.startsWith(fromName + ':')) {
+                    el.setAttribute('title', newName + ':' + t.slice(fromName.length + 1));
+                }
+            });
         },
 
         // window.__SPEAKERS キャッシュを更新（preflight が古い名前を見ないようにする）
@@ -7869,9 +7883,12 @@ function qualityGate() {
             this.loading = true;
             this.scoreData = null;
             try {
-                const res = await fetch('/api/transcripts/' + transcriptId + '/quality-score');
+                const ctrl = new AbortController();
+                const timer = setTimeout(() => ctrl.abort(), 10000);
+                const res = await fetch('/api/transcripts/' + transcriptId + '/quality-score', { signal: ctrl.signal });
+                clearTimeout(timer);
                 if (res.ok) this.scoreData = await res.json();
-            } catch (e) { /* ignore */ }
+            } catch (e) { /* タイムアウト・ネットワークエラーは無視してモーダルは開いたまま */ }
             this.loading = false;
         },
 
