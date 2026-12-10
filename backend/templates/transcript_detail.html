@@ -3207,7 +3207,7 @@ function segmentsApp(transcriptId, historyNames) {
                 this.resizeAllTextareas();
                 // （？）補完マーカー: 初回ロード時にすべてのカードをスキャン
                 document.querySelectorAll('#segment-list .segment-card').forEach(card => {
-                    const text = card.querySelector('.segment-text-remaining')?.textContent || '';
+                    const text = this._getSegmentText(card);
                     if (text.includes('（？）')) card.classList.add('segment-card-has-unknown');
                 });
             });
@@ -3593,8 +3593,7 @@ function segmentsApp(transcriptId, historyNames) {
                 const rd = this.reviewData[segId];
                 if (rd && rd.done === 'accepted' && rd.polishedText) return rd.polishedText;
                 if (rd && rd.editedText !== null && rd.editedText !== undefined) return rd.editedText;
-                const ta = card.querySelector('.segment-text-edit');
-                return ta ? ta.value : (card.querySelector('.segment-text-remaining')?.textContent || '');
+                return this._getSegmentText(card);
             };
             const unknownCards = cards.filter(card => {
                     const segId = parseInt(card.dataset.segmentId, 10);
@@ -3615,8 +3614,7 @@ function segmentsApp(transcriptId, historyNames) {
                 if (this.segFills[segId]) {
                     newFills[segId] = this.segFills[segId];  // 既存の入力を保持
                 } else {
-                    const ta = card.querySelector('.segment-text-edit');
-                    const text = ta ? ta.value : (card.querySelector('.segment-text-remaining')?.textContent || '');
+                    const text = this._getSegmentText(card);
                     const FILL_PATTERN_SF = /（([^？）]*)？）/g;
                     const sfMatches = [...text.matchAll(FILL_PATTERN_SF)];
                     const sfParts = text.split(FILL_PATTERN_SF).filter((_, i) => i % 2 === 0);
@@ -4167,6 +4165,17 @@ function segmentsApp(transcriptId, historyNames) {
 
         // v1.1: span 構造を保ちつつテキストを差し替えるヘルパー。
         // セグメント編集の保存・分割で view div のテキストを更新する全パスが
+        // セグメントのフルテキストを取得する唯一の正式メソッド。
+        // カラオケ再生中は progress + remaining に分割されるため、
+        // .segment-text-remaining のみ読むと再生済み部分が欠落するバグを防ぐ。
+        _getSegmentText(card) {
+            const ta = card.querySelector('.segment-text-edit');
+            if (ta) return ta.value;
+            const div = card.querySelector('.segment-text');
+            return (div?.querySelector('.segment-text-progress')?.textContent || '')
+                 + (div?.querySelector('.segment-text-remaining')?.textContent || '');
+        },
+
         // ここを通る。progress + remaining の合計が新テキストになるように
         // 設定し、現在のハイライト状態を維持できる場合は維持する。
         setSegmentTextContent(div, newText) {
@@ -5115,11 +5124,7 @@ function segmentsApp(transcriptId, historyNames) {
                 this.fitToContent(ta);
             } else {
                 // 通常モード：（？）を除去してDBへ保存
-                // カラオケ再生中は progress + remaining を合算してフルテキストを取得する
-                // （remaining のみ読むと再生済み部分が消えるバグの防止）
-                const textDiv = cardEl.querySelector('.segment-text');
-                const currentText = (textDiv?.querySelector('.segment-text-progress')?.textContent || '')
-                                  + (textDiv?.querySelector('.segment-text-remaining')?.textContent || '');
+                const currentText = this._getSegmentText(cardEl);
                 const newText = currentText.replace(/（？）/g, '');
                 const res = await fetch(`/api/segments/${segId}`, {
                     method: 'PATCH',
@@ -5728,8 +5733,7 @@ function segmentsApp(transcriptId, historyNames) {
             const qLower = q.toLowerCase();
             document.querySelectorAll('#segment-list .segment-card').forEach(card => {
                 const segId = parseInt(card.dataset.segmentId, 10);
-                const ta = card.querySelector('.segment-text-edit');
-                const text = ta ? ta.value : (card.querySelector('.segment-text-remaining')?.textContent || '');
+                const text = this._getSegmentText(card);
                 let idx = 0;
                 while ((idx = text.toLowerCase().indexOf(qLower, idx)) !== -1) {
                     matches.push({ segId, cardEl: card, startIdx: idx, text });
