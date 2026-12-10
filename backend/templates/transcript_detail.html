@@ -5107,7 +5107,6 @@ function segmentsApp(transcriptId, historyNames) {
         async resolveUnknown(segId, cardEl) {
             const inEdit = this.shouldShowTextarea(segId);
             const ta = cardEl.querySelector('.segment-text-edit');
-            const textEl = cardEl.querySelector('.segment-text-remaining');
 
             if (inEdit && ta) {
                 // 編集中：textareaから（？）を除去するだけ（保存は通常のblur保存に任せる）
@@ -5116,7 +5115,11 @@ function segmentsApp(transcriptId, historyNames) {
                 this.fitToContent(ta);
             } else {
                 // 通常モード：（？）を除去してDBへ保存
-                const currentText = textEl?.textContent || '';
+                // カラオケ再生中は progress + remaining を合算してフルテキストを取得する
+                // （remaining のみ読むと再生済み部分が消えるバグの防止）
+                const textDiv = cardEl.querySelector('.segment-text');
+                const currentText = (textDiv?.querySelector('.segment-text-progress')?.textContent || '')
+                                  + (textDiv?.querySelector('.segment-text-remaining')?.textContent || '');
                 const newText = currentText.replace(/（？）/g, '');
                 const res = await fetch(`/api/segments/${segId}`, {
                     method: 'PATCH',
