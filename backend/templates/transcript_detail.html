@@ -2322,17 +2322,16 @@ function audioPlayer(transcriptId) {
             } catch (_) {}
         },
 
-        skipBackward() {
-            const audio = this.$refs.audioEl;
-            if (!audio) return;
-            audio.currentTime = Math.max(0, audio.currentTime - 3);
-        },
+        skipBackward() { this.seekBy(-3); },
+        skipForward()  { this.seekBy(+3); },
 
-        skipForward() {
+        seekBy(sec) {
             const audio = this.$refs.audioEl;
             if (!audio) return;
             const dur = audio.duration || 0;
-            audio.currentTime = dur > 0 ? Math.min(dur, audio.currentTime + 3) : audio.currentTime + 3;
+            audio.currentTime = sec < 0
+                ? Math.max(0, audio.currentTime + sec)
+                : (dur > 0 ? Math.min(dur, audio.currentTime + sec) : audio.currentTime + sec);
         },
 
         async confirmDelete() {
@@ -3882,13 +3881,6 @@ function segmentsApp(transcriptId, historyNames) {
         // MacBook メディアキー: F7=−3秒、F8=再生/停止、F9=+3秒 (Fn なし)
         setupKeyboardShortcuts() {
             const getAudio = () => document.querySelector('.audio-player-section audio');
-            const seekBy = (sec) => {
-                const a = getAudio(); if (!a) return;
-                const dur = a.duration || 0;
-                a.currentTime = sec < 0
-                    ? Math.max(0, a.currentTime + sec)
-                    : (dur > 0 ? Math.min(dur, a.currentTime + sec) : a.currentTime + sec);
-            };
             const togglePlay = () => {
                 const a = getAudio(); if (!a) return;
                 if (a.paused) { a.play().catch(() => {}); } else { a.pause(); }
@@ -3898,15 +3890,15 @@ function segmentsApp(transcriptId, historyNames) {
             if ('mediaSession' in navigator) {
                 navigator.mediaSession.setActionHandler('play',  () => getAudio()?.play().catch(() => {}));
                 navigator.mediaSession.setActionHandler('pause', () => getAudio()?.pause());
-                navigator.mediaSession.setActionHandler('previoustrack', () => seekBy(-3));
-                navigator.mediaSession.setActionHandler('nexttrack',     () => seekBy(+3));
+                navigator.mediaSession.setActionHandler('previoustrack', () => this.seekBy(-3));
+                navigator.mediaSession.setActionHandler('nexttrack',     () => this.seekBy(+3));
             }
 
             document.addEventListener('keydown', (e) => {
                 // ── MacBook メディアキー (フォーカス問わず有効) ──
                 if (e.key === 'MediaPlayPause') { e.preventDefault(); togglePlay(); return; }
-                if (e.key === 'MediaTrackPrevious') { e.preventDefault(); seekBy(-3); return; }
-                if (e.key === 'MediaTrackNext')     { e.preventDefault(); seekBy(+3); return; }
+                if (e.key === 'MediaTrackPrevious') { e.preventDefault(); this.seekBy(-3); return; }
+                if (e.key === 'MediaTrackNext')     { e.preventDefault(); this.seekBy(+3); return; }
 
                 const target = e.target;
                 const tag = (target.tagName || '').toLowerCase();
@@ -3930,9 +3922,9 @@ function segmentsApp(transcriptId, historyNames) {
                 if (e.code === 'Space' || e.key === ' ') {
                     e.preventDefault(); togglePlay();
                 } else if (e.key === 'ArrowLeft') {
-                    e.preventDefault(); seekBy(-3);
+                    e.preventDefault(); this.seekBy(-3);
                 } else if (e.key === 'ArrowRight') {
-                    e.preventDefault(); seekBy(+3);
+                    e.preventDefault(); this.seekBy(+3);
                 } else if (e.key === 'Escape' && (this.editMode || this.reviewMode)) {
                     e.preventDefault(); togglePlay();
                 } else if (e.key === ']') {
