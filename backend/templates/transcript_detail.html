@@ -3000,10 +3000,10 @@ function segmentsApp(transcriptId, historyNames) {
                     // DOMを更新
                     const card = document.querySelector(`.segment-card[data-segment-id="${segId}"]`);
                     if (!card) continue;
-                    const display = card.querySelector('.segment-text-remaining');
+                    const display = card.querySelector('.segment-text');
                     const ta = card.querySelector('.segment-text-edit');
-                    if (display) display.textContent = row.text;
-                    if (ta) ta.value = row.text;
+                    if (display) this.setSegmentTextContent(display, row.text);
+                    if (ta) { ta.value = row.text; ta.dataset.originalText = row.text; this.fitToContent(ta); }
                     // 整文レビュー中: 採用済みテキストをreviewDataにも反映して他ユーザーに共有
                     // is_polished=true の変更のみ採用と判定（通常の文字起こし編集と区別）
                     if (this.reviewMode && this.reviewData[segId] && this.reviewData[segId].done !== 'accepted' && row.is_polished) {
@@ -3326,11 +3326,9 @@ function segmentsApp(transcriptId, historyNames) {
             }
 
             // 定期オートセーブ（5秒ごと）: ブラウザクラッシュ対策。pendingSegments があれば強制フラッシュ
-            this._autosaveInterval = setInterval(async () => {
+            this._autosaveInterval = setInterval(() => {
                 if (this.pendingSegments.size === 0) return;
-                for (const [segId] of [...this.pendingSegments]) {
-                    await this._saveSegment(segId, null);
-                }
+                this._flushPending();
             }, 5000);
             // プレゼンスポーリング開始（5秒ごと）
             this._presenceInterval = setInterval(() => this.refreshPresence(), 5000);
