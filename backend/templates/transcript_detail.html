@@ -1059,7 +1059,7 @@
             <div class="review-progress-fill"
                  :style="'width:' + (reviewTotalCount() ? Math.round((reviewTotalCount()-pendingReviewCount())/reviewTotalCount()*100) : 100) + '%'"></div>
         </div>
-        <button class="btn btn-outline btn-sm" x-show="pendingReviewCount() > 0 && !diffReviewMode && canPolish" @click="acceptAllReview()" style="white-space:nowrap">全採用</button>
+        <button class="btn btn-outline btn-sm" x-show="Object.values(reviewData).some(d => !d.done) && !diffReviewMode && canPolish" @click="acceptAllReview()" style="white-space:nowrap">全採用</button>
         <button class="btn btn-primary btn-sm"
                 x-show="canPolish"
                 @click="diffReviewMode ? applyDiffReview() : applyReview()"
@@ -4949,9 +4949,9 @@ function segmentsApp(transcriptId, historyNames) {
             const pending = this.pendingFlagCount();
             if (pending > 0) {
                 const ok = await window.showConfirm(
-                    '全採用は非推奨です',
-                    `⚠ 要確認箇所が ${pending} 件残っています。\n補完が必要な空欄が残ったまま採用されるため、文章の品質が下がる可能性があります。\n\n本当に全採用しますか？`,
-                    '全採用する（非推奨）',
+                    '未記入の箇所があります',
+                    `未記入・未確認の箇所が ${pending} 件あります。空欄は「（？）」として採用されます。後で編集モードで修正できます。\n\n全採用しますか？`,
+                    '全採用する',
                     'キャンセル'
                 );
                 if (!ok) return;
