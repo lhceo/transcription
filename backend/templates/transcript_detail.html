@@ -6178,6 +6178,13 @@ function segmentsApp(transcriptId, historyNames) {
                 if (this.undoStack.length > 20) this.undoStack.shift();
                 ta.dataset.originalText = newText;
                 this.pendingSegments.delete(segmentId);
+                // 保存中にさらに入力があった場合は即座に再キュー（データ消失防止）
+                const textNow = ta.value.trim();
+                if (textNow !== newText) {
+                    this.pendingSegments.set(segmentId, textNow);
+                    clearTimeout(this._saveTimer);
+                    this._saveTimer = setTimeout(() => this._flushPending(), 500);
+                }
                 // 保存失敗バッジをクリア（再試行成功）
                 if (this.saveFailedSegs[segmentId]) {
                     const p = { ...this.saveFailedSegs };
