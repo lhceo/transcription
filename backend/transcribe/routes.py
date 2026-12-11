@@ -2148,6 +2148,14 @@ async def merge_segment_with_prev(
         prev.pre_polish_text = (prev_pp + sep + seg_pp).strip() or None
 
     db.delete(segment)
+    db.flush()
+    _remaining = db.scalars(
+        select(Segment)
+        .where(Segment.transcript_id == prev.transcript_id)
+        .order_by(Segment.order_index)
+    ).all()
+    for _i, _seg in enumerate(_remaining):
+        _seg.order_index = _i
     db.commit()
     db.refresh(prev)
 

@@ -778,8 +778,8 @@
                         include_meta: this.includeMeta,
                     });
                     const url = `/api/transcripts/{{ transcript.id }}/export?` + params.toString();
-                    const unknowns = Array.from(document.querySelectorAll('#segment-list .segment-text-remaining'))
-                        .filter(el => el.textContent.includes('（？）'));
+                    const unknowns = Array.from(document.querySelectorAll('#segment-list .segment-card'))
+                        .filter(card => this._getSegmentText(card).includes('（？）'));
                     if (unknowns.length > 0) {
                         const ok = await window.showConfirm(
                             `推察できなかった箇所（？）が ${unknowns.length}件 あります。内容が事実と異なる可能性があります。このままエクスポートしますか？`,
@@ -3575,8 +3575,7 @@ function segmentsApp(transcriptId, historyNames) {
                     const segId = parseInt(card.dataset.segmentId, 10);
                     const startSec = parseFloat(card.dataset.startSeconds || '0');
                     const timeLabel = this._formatSeconds(startSec);
-                    const textEl = card.querySelector('.segment-text-remaining');
-                    const rawText = textEl ? textEl.textContent.trim() : '';
+                    const rawText = this._getSegmentText(card).trim();
                     const excerpt = rawText.slice(0, 40) + (rawText.length > 40 ? '…' : '');
                     return { segId, timeLabel, comment: card.dataset.comment, excerpt,
                              authorName: card.dataset.commentAuthorName || '',
@@ -4781,9 +4780,8 @@ function segmentsApp(transcriptId, historyNames) {
             const cards = document.querySelectorAll('#segment-list .segment-card');
             cards.forEach(card => {
                 const id = parseInt(card.dataset.segmentId, 10);
-                const textEl = card.querySelector('.segment-text-remaining');
                 const ta = card.querySelector('.segment-text-edit');
-                const original = (ta ? ta.value : (textEl ? textEl.textContent : '')).trim();
+                const original = (ta ? ta.value : this._getSegmentText(card)).trim();
                 const suggestion = suggestions[id];
                 if (suggestion === undefined || suggestion === original) return;
 
@@ -5531,9 +5529,8 @@ function segmentsApp(transcriptId, historyNames) {
                 const id = parseInt(card.dataset.segmentId, 10);
                 const prePolishText = prePolishTexts[id];
                 if (prePolishText === undefined) return;
-                const textEl = card.querySelector('.segment-text-remaining');
                 const ta = card.querySelector('.segment-text-edit');
-                const currentText = (ta ? ta.value : (textEl ? textEl.textContent : '')).trim();
+                const currentText = (ta ? ta.value : this._getSegmentText(card)).trim();
                 this.reviewData[id] = {
                     state: 'diff',
                     done: null,

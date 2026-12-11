@@ -1698,9 +1698,9 @@ async def polish_accept_one(
             seg.pre_polish_text = seg.text_content
         seg.text_content = body.text
         seg.is_edited = True
-        seg.is_polished = True
         seg.last_editor_user_id = user["id"]
-        db.commit()
+    seg.is_polished = True
+    db.commit()
     return JSONResponse({"ok": True})
 
 
